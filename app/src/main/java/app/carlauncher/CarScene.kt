@@ -1,6 +1,7 @@
 package app.carlauncher
 
 import android.content.res.Resources
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.location.Location
 import androidx.compose.animation.core.LinearEasing
@@ -25,14 +26,16 @@ import kotlin.math.ceil
 import kotlin.math.exp
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import java.nio.ByteBuffer
 
 // The car is a set of pictures of one 3D model, all from the same camera, rendered by design/3d. Units below are their pixels.
 private const val WIDTH = 900
 private const val HEIGHT = 600
 
-/** One picture, or several of the same place under each other, and where in the scene it goes. */
-internal class Art(val id: Int, val x: Int, val y: Int, right: Int, bottom: Int) {
+/** One picture, or several of the same place under each other, and where in the scene it goes. [black] is the same with black paint. */
+internal class Art(val id: Int, val x: Int, val y: Int, right: Int, bottom: Int, val black: Int = 0) {
     val size = IntSize(right - x, bottom - y)
 }
 
@@ -75,15 +78,50 @@ private val WHITE = Color(0xFFF4F8FF)
 /** Marks on the road surface: how far along a 12 m stretch, and how far to the left of the right wheels. */
 private val MARKS = listOf(.4f to -.5f, 1.9f to 2.0f, 2.7f to -.75f, 3.8f to .5f, 5.1f to -.35f, 6.3f to 1.9f, 7.2f to -.6f, 8.4f to 1.1f, 9.3f to -.25f, 10.6f to -.7f, 11.3f to 2.2f)
 
-private fun Resources.picture(art: Art): ImageBitmap =
-    BitmapFactory.decodeResource(this, art.id, BitmapFactory.Options().apply { inScaled = false }).asImageBitmap()
+private fun Resources.load(id: Int): Bitmap = BitmapFactory.decodeResource(this, id, BitmapFactory.Options().apply { inScaled = false; inMutable = true })
+
+private fun Resources.picture(art: Art, paint: Color): ImageBitmap {
+    val white = load(art.id)
+    if (art.black == 0 || paint == WHITE_PAINT) return white.asImageBitmap()
+    val black = load(art.black)
+    val pixels = ByteArray(white.byteCount).also { white.copyPixelsToBuffer(ByteBuffer.wrap(it)) }
+    mix(pixels, white.width, ByteArray(black.byteCount).also { black.copyPixelsToBuffer(ByteBuffer.wrap(it)) }, black.width, paint)
+    white.copyPixelsFromBuffer(ByteBuffer.wrap(pixels))
+    return white.asImageBitmap()
+}
+
+/**
+ * Paints the car: what a white car shows more than a black one is light the paint itself sends back, so that share takes the colour,
+ * and the reflections on top stay. [white] is RGBA with alpha multiplied in; [black] is opaque and may lack the cut-outs on the right.
+ */
+internal fun mix(white: ByteArray, width: Int, black: ByteArray, blackWidth: Int, paint: Color) {
+    val share = floatArrayOf(paint.red, paint.green, paint.blue).map { (it / .96f * 256).toInt().coerceAtMost(256) }.toIntArray()
+    for (y in 0 until black.size / 4 / blackWidth) for (x in 0 until blackWidth) {
+        val w = (y * width + x) * 4
+        val a = white[w + 3].toInt() and 255
+        if (a == 0) continue
+        val b = (y * blackWidth + x) * 4
+        for (c in 0..2) {
+            val dark = (black[b + c].toInt() and 255) * a / 255
+            val more = (white[w + c].toInt() and 255) - dark
+            if (more > 0) white[w + c] = (dark + (more * share[c] shr 8)).toByte()
+        }
+    }
+}
 
 /** The car, with its lamps and doors as in the real one, and wheels and road moving at the speed the GPS reports. */
 @Composable
-fun CarScene(accent: Accent, lamps: Lamps?, doors: Set<Door>, steer: Float, location: Location?, modifier: Modifier) {
+fun CarScene(accent: Accent, lamps: Lamps?, doors: Set<Door>, steer: Float, location: Location?, paint: Color, modifier: Modifier) {
     val res = LocalResources.current
     var art by remember { mutableStateOf(emptyMap<Art, ImageBitmap>()) }
-    LaunchedEffect(Unit) { art = withContext(Dispatchers.IO) { ALWAYS.associateWith(res::picture) } }
+    LaunchedEffect(paint) {
+        suspend fun load(which: List<Art>) = withContext(Dispatchers.IO) { which.associateWith { res.picture(it, paint) } }
+        if (art.isEmpty()) art = load(ALWAYS) else {
+            art = art + load(listOf(BODY)) // at once, as the colour may be on its way along the bar; the many pictures of the wheels when it rests
+            delay(200)
+            art = art + load(ALWAYS.filter { it.black != 0 && it !== BODY })
+        }
+    }
 
     var speed by remember { mutableFloatStateOf(0f) } // metres a second, following the GPS smoothly
     var road by remember { mutableFloatStateOf(0f) } // metres driven, modulo the pattern
@@ -114,7 +152,7 @@ fun CarScene(accent: Accent, lamps: Lamps?, doors: Set<Door>, steer: Float, loca
         var pictures by remember { mutableStateOf<List<ImageBitmap>?>(null) }
         val moved by animateFloatAsState(if (door in doors && pictures != null) 1f else 0f, tween(door.millis), label = door.key)
         val needed = door in doors || moved > 0
-        LaunchedEffect(needed) { pictures = if (needed) withContext(Dispatchers.IO) { DOOR_ART.getValue(door).map(res::picture) } else null }
+        LaunchedEffect(needed, paint) { pictures = if (needed) withContext(Dispatchers.IO) { DOOR_ART.getValue(door).map { res.picture(it, paint) } } else null }
         val step = ceil(moved * door.steps).toInt()
         pictures?.takeIf { step > 0 }?.let { step to it }
     }

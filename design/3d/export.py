@@ -26,6 +26,10 @@ def grow(m,n):
     return m
 def crop(m,pad=2):
     y,x=np.where(m>.01); return max(0,x.min()-pad),max(0,y.min()-pad),min(W,x.max()+pad+1),min(H,y.max()+pad+1)
+coat=D.materials["pearl"].node_tree.nodes["Principled BSDF"].inputs["Base Color"]; white=tuple(coat.default_value)
+def black(): # the same picture with black paint: what the paint reflects. The app mixes the two into any colour
+    coat.default_value=(0,0,0,1); f=render(); coat.default_value=white; return f
+def opaque(p): k=straight(p); k[...,3]=1; return k
 info={}
 yy,xx=np.mgrid[:H,:W].astype(np.float32)
 def rim(n): # nothing may end in a straight line at the edge of the picture
@@ -37,11 +41,11 @@ def swing(name,part,steps=10,**fixed):
     global AREA; AREA=NEAR.get(part)
     op(**fixed); b=render(); fr=[]
     for i in range(1,steps+1):
-        op(**fixed,**{part:i/steps}); f=render(); fr.append((f,changed(f,b)))
-    x0,y0,x1,y1=crop(np.maximum.reduce([m for _,m in fr])); w=x1-x0; sheet=np.zeros(((y1-y0)*steps,w*2,4),np.float32)
-    for i,(f,m) in enumerate(fr):
-        m=m[y0:y1,x0:x1,None]; s=slice(i*(y1-y0),(i+1)*(y1-y0)); sheet[s,:w]=straight(f[y0:y1,x0:x1]*m); sheet[s,w:,3:]=m
-    save(name,sheet,88); info[name]=[int(v) for v in (x0,y0,x1,y1)]; AREA=None; op()
+        op(**fixed,**{part:i/steps}); f=render(); fr.append((f,changed(f,b),black()))
+    x0,y0,x1,y1=crop(np.maximum.reduce([m for _,m,_ in fr])); w=x1-x0; sheet=np.zeros(((y1-y0)*steps,w*2,4),np.float32); dim=np.zeros(((y1-y0)*steps,w,4),np.float32)
+    for i,(f,m,k) in enumerate(fr):
+        m=m[y0:y1,x0:x1,None]; s=slice(i*(y1-y0),(i+1)*(y1-y0)); sheet[s,:w]=straight(f[y0:y1,x0:x1]*m); sheet[s,w:,3:]=m; dim[s]=opaque(k[y0:y1,x0:x1]*(m>0))
+    save(name,sheet,88); save(name+"_k",dim,84); info[name]=[int(v) for v in (x0,y0,x1,y1)]; AREA=None; op()
 def lit(names,col,power,cx=None,mirror=False):
     u=emit(names,col,power); a=render(True)[...,:3]; u(); return np.maximum(0,a-night-.002)
 def tone(a): return np.clip(a/np.maximum(1,a.max(2,keepdims=True)),0,1)**(1/2.2)
@@ -65,19 +69,20 @@ def dark(rims=False):
         if o.type=="LIGHT": o.hide_render=True
     S.world.node_tree.nodes["Background"].inputs[1].default_value=0
 if "body" in parts:
-    b=render(); save("car_body",straight(b),94)
+    b=render(); save("car_body",straight(b),94); save("car_body_k",opaque(black()),92)
     P=[(0,0),(3,0),(0,1.52),(3,1.52),(1.5,.7)]; q=[px((-.76+l,-1.2836+k,-.275)) for k,l in P]; info["ground"]=[(k,l,x,y) for (k,l),(x,y) in zip(P,q)]
     e=D.objects
-    fr=[]
+    fr=[]; ks=[]
     for i in range(12):
         for w,s in (("WFR",1),("WRR",1),("WFL",1),("WRL",1)): e["H_"+w].rotation_euler=(math.radians(6*i),0,0) # forwards is towards -y
-        fr.append(render())
+        fr.append(render()); ks.append(black())
     for w in ("WRR",):
         cx,cy=px(e["H_"+w].location); yy,xx=np.mgrid[:H,:W]; near=(np.hypot(xx-cx,yy-cy)<125).astype(np.float32)
         m=np.maximum.reduce([np.abs(f-fr[0]).max(2) for f in fr])*near; m=(m>.03).astype(np.float32); n=sum(np.roll(np.roll(m,i,0),j,1) for i in(-1,0,1) for j in(-1,0,1)); m=np.clip(blur(grow(m*(n>=4),3)[...],1),0,1)
         x0,y0,x1,y1=crop(m); all_=fr+[np.mean(fr,0)]; h=y1-y0; sheet=np.zeros((h*13,x1-x0,4),np.float32)
         for i,f in enumerate(all_): sheet[i*h:(i+1)*h]=straight(f[y0:y1,x0:x1]*m[y0:y1,x0:x1,None])
-        n="wheel_rear"; save(n,sheet,90); info[n]=[int(v) for v in (x0,y0,x1,y1)]
+        dim=np.concatenate([opaque(f[y0:y1,x0:x1]*(m[y0:y1,x0:x1,None]>0)) for f in ks+[np.mean(ks,0)]],0)
+        n="wheel_rear"; save(n,sheet,90); save(n+"_k",dim,86); info[n]=[int(v) for v in (x0,y0,x1,y1)]
 if "light" in parts:
     dark(); night=render(True)[...,:3]; print("NIGHT",night.max()); amber,cool=(1,.30,.01),(.86,.93,1)
     def glow(a,k=.9): return rim(28)*tone(a+blur(a,3)*k*.35+blur(a,14)*k*.35)
@@ -120,12 +125,12 @@ def steer(rows,left=False):
     AREA=(620,440,890,600) if left else (330,370,800,600); b=render(); got={}; ax,ay,bx,by=AREA
     for row in rows:
         for p in arm.values(): p.rotation_euler=(0,0,math.radians(4*(row-8))) # to the car's left is plus
-        fr=[]
+        fr=[]; ks=[]
         for i in range(1 if left else 8):
             for side in "RL": H_["H_WF"+side].rotation_euler=(math.radians(9*i),0,0)
-            fr.append(render())
-        m=np.maximum.reduce([changed(f,b) for f in fr]); got[row]=(np.stack(fr+[np.mean(fr,0)])[:,ay:by,ax:bx],m[ay:by,ax:bx])
-    np.savez(f"{raw}/{'left' if left else 'steer_'+str(rows[0])}.npz",**{f"f{k}":v[0].astype(np.float16) for k,v in got.items()},**{f"m{k}":v[1] for k,v in got.items()})
+            fr.append(render()); ks.append(black())
+        m=np.maximum.reduce([changed(f,b) for f in fr]); got[row]=(np.stack(fr+[np.mean(fr,0)])[:,ay:by,ax:bx],m[ay:by,ax:bx],np.stack(ks+[np.mean(ks,0)])[:,ay:by,ax:bx])
+    np.savez(f"{raw}/{'left' if left else 'steer_'+str(rows[0])}.npz",**{f"f{k}":v[0].astype(np.float16) for k,v in got.items()},**{f"m{k}":v[1] for k,v in got.items()},**{f"k{k}":v[2].astype(np.float16) for k,v in got.items()})
 if "left" in parts: steer(list(range(17)),True)
 for p in parts:
     if p.startswith("steer"): steer(list(range(*map(int,p[5:].split("-")))))
@@ -134,12 +139,12 @@ if "wheels" in parts:
     for f in __import__("glob").glob(raw+"/steer_*.npz"): right.update(np.load(f))
     for n,got,(ax,ay,bx,by),(fx,tx),cols in (("wheel_front",right,(330,370,800,600),(330,600),9),("wheel_left",dict(np.load(raw+"/left.npz")),(620,440,890,600),(620,890),1)):
         def full(a): o=np.zeros((H,W)+a.shape[2:],np.float32); o[ay:by,ax:bx]=a; o[:,:fx]=0; o[:,tx:]=0; return o
-        ms=[full(got[f"m{k}"]) for k in range(17)]; x0,y0,x1,y1=crop(np.maximum.reduce(ms),1); w,h=x1-x0,y1-y0; sheet=np.zeros((h*17,w*(cols+1),4),np.float32)
+        ms=[full(got[f"m{k}"]) for k in range(17)]; x0,y0,x1,y1=crop(np.maximum.reduce(ms),1); w,h=x1-x0,y1-y0; sheet=np.zeros((h*17,w*(cols+1),4),np.float32); dim=np.zeros((h*17,w*cols,4),np.float32)
         for k in range(17):
             mk=ms[k][y0:y1,x0:x1,None]
-            for c in range(cols): sheet[k*h:(k+1)*h,c*w:(c+1)*w]=straight(full(got[f"f{k}"][c].astype(np.float32))[y0:y1,x0:x1]*mk)
+            for c in range(cols): sheet[k*h:(k+1)*h,c*w:(c+1)*w]=straight(full(got[f"f{k}"][c].astype(np.float32))[y0:y1,x0:x1]*mk); dim[k*h:(k+1)*h,c*w:(c+1)*w]=opaque(full(got[f"k{k}"][c].astype(np.float32))[y0:y1,x0:x1]*(mk>0))
             sheet[k*h:(k+1)*h,cols*w:,3:]=mk
-        save(n,sheet,86); info[n]=[int(v) for v in (x0,y0,x1,y1)]
+        save(n,sheet,86); save(n+"_k",dim,82); info[n]=[int(v) for v in (x0,y0,x1,y1)]
 for p in parts:
     if p in("FR","FL","RR","RL","HOOD","TRUNK"): swing("door_"+p.lower(),p,36 if p=="TRUNK" else 10)
 if "RR2" in parts: swing("door_rr2","RR",FR=1)

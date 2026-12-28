@@ -28,9 +28,12 @@ class App : Application() {
     }
 }
 
-/** Only there so that Android starts us at boot. */
+/** Android starts us through this at boot, and after an update, which closed our screen. */
 class BootReceiver : BroadcastReceiver() {
-    override fun onReceive(context: Context, intent: Intent) = CarStart.check(context, "boot completed")
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action != Intent.ACTION_MY_PACKAGE_REPLACED) CarStart.check(context, "boot completed")
+        else if (context.isOurHome() && Settings.canDrawOverlays(context)) context.tryStart(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME))
+    }
 }
 
 /**

@@ -8,6 +8,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Bundle
+import android.os.SystemClock
 import android.provider.Settings
 import android.view.MotionEvent
 import android.view.WindowManager
@@ -44,9 +45,9 @@ import kotlinx.coroutines.withContext
 internal sealed interface Page {
     data object Home : Page
     data object Drawer : Page
-    data object Settings : Page
+    data class Settings(val section: Section = Section.LOOK) : Page
     data object Dark : Page
-    data class Pick(val slot: Slot) : Page
+    data class Pick(val slot: Slot, val back: Page = Home) : Page
     data object Trips : Page
     data class OneTrip(val trip: Trip) : Page
 }
@@ -79,7 +80,30 @@ open class MainActivity : ComponentActivity() {
     private var opensItself by mutableStateOf(false)
     private val homeAlias by lazy { ComponentName(this, "app.carlauncher.HomeAlias") }
 
-    private companion object { var latest: WeakReference<MainActivity>? = null; var half: WeakReference<MainActivity>? = null; var slotVersion by mutableIntStateOf(0) }
+    internal companion object {
+        private var latest: WeakReference<MainActivity>? = null
+        private var half: WeakReference<MainActivity>? = null
+        private var slotVersion by mutableIntStateOf(0)
+
+        private var wentHome = false // with the home key, since we made room
+        var opened: Intent? = null // the app last opened from here
+
+        fun inFront() = latest?.get()?.lifecycle?.currentState == Lifecycle.State.RESUMED
+
+        /** What is in the right half gets the full screen. */
+        fun leaveSplit() { half?.get()?.finishAndRemoveTask(); half = null }
+
+        /** For a moment, see [splitAgain]. */
+        fun makeRoom() { wentHome = false; leaveSplit() }
+
+        /** Back beside the app that was there, unless the user has gone home in the meantime. Android may have hidden the app behind our home. */
+        fun splitAgain(app: Context) {
+            if (wentHome) return
+            if (latest?.get()?.lifecycle?.currentState?.isAtLeast(Lifecycle.State.STARTED) == true) app.tryStart(opened ?: return)
+            app.startLeftHalf()
+        }
+    }
+    private var beside: Pair<AppEntry, Long>? = null // what was just opened beside us
 
     private val askLocation = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { drive.start(); recordTrips() }
 
@@ -104,7 +128,7 @@ open class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
-        if (this !is HalfActivity) { half?.get()?.finishAndRemoveTask(); half = null } // back home from the split screen
+        if (this is HalfActivity) SideCamera.beside(this, true) else leaveSplit() // back home from the split screen
         drive.start()
         media.start()
         model.status.start()
@@ -113,10 +137,21 @@ open class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        window.decorView.removeCallbacks(settle)
+        window.decorView.postDelayed(settle, 500) // an app may show us for a moment while it opens
         recordTrips()
         CarStart.front(this, true)
         isHome = isOurHome()
         opensItself = Settings.canDrawOverlays(this)
+    }
+
+    /** Our home screen came to the front while the other half was still being opened, by the home key or because the app is gone: one of us is enough. */
+    private val settle = Runnable {
+        val home = latest?.get()
+        if (home?.lifecycle?.currentState != Lifecycle.State.RESUMED) return@Runnable
+        leaveSplit()
+        // back at once without the home key: the app opened a screen that cannot be half as wide, and Android hid it
+        home.beside?.let { (app, at) -> home.beside = null; if (SystemClock.elapsedRealtime() - at < 3_500) home.open(app) }
     }
 
     override fun onPause() {
@@ -132,6 +167,7 @@ open class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         super.onStop()
+        if (this is HalfActivity) SideCamera.beside(this, false)
         drive.stop()
         media.stop()
         model.status.stop()
@@ -145,6 +181,8 @@ open class MainActivity : ComponentActivity() {
     /** Pressing Home while already here closes whatever is open. */
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        beside = null
+        wentHome = true
         page = Page.Home
     }
 
@@ -167,7 +205,7 @@ open class MainActivity : ComponentActivity() {
             }
         }
         LaunchedEffect(drive.location != null) {
-            lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { while (true) { drive.refreshWeather(); model.air.refresh(drive.location); delay(60_000) } }
+            lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { while (true) { drive.refreshWeather(); model.air.refresh(drive.location); Updates.nowAndThen(this@MainActivity); delay(60_000) } }
         }
         LaunchedEffect(Unit) { withContext(Dispatchers.IO) { model.trips.load() } }
         LaunchedEffect(page == Page.Dark, prefs.hideBar) { showSystem(dark = page == Page.Dark, hideBar = prefs.hideBar) }
@@ -175,23 +213,21 @@ open class MainActivity : ComponentActivity() {
         val barShown = WindowInsets.safeDrawing.getTop(LocalDensity.current) > 0
 
         val slots = remember(apps, slotVersion) {
-            SLOTS.associate { it.id to resolve(it, prefs.slot(it.id), apps) }
-        }
-        // picking the very app the button would have found anyway does not count as a change
-        val repicked = remember(slots) {
-            SLOTS.filter { s -> slots[s.id].let { it != null && it.component == prefs.slot(s.id) && it != resolve(s, null, apps) } }.map { it.id }.toSet()
+            val own = { s: Slot -> prefs.slot(s.id) }
+            buttons(BAR_SLOTS, apps, own) + buttons(HALF_SLOTS, apps, own) { prefs.slot(it.id.removePrefix("half_")) } + buttons(listOf(UNIT_SETTINGS), apps, own)
         }
         val openSlot = { s: Slot ->
-            val app = slots[s.id]
+            val app = slots.getValue(s.id).app
             when {
                 loaded == null -> pending = s
-                app != null -> open(app)
+                slots.getValue(s.id).empty -> page = Page.Pick(s)
+                app != null -> if (openBeside(app, prefs.split.on)) beside = app to SystemClock.elapsedRealtime()
                 s.nameRes == PHONE.nameRes -> openDialer()
                 else -> page = Page.Pick(s)
             }
         }
         LaunchedEffect(loaded) { if (loaded != null) pending?.let { pending = null; openSlot(it) } }
-        BackHandler { if (page is Page.OneTrip) page = Page.Trips else if (page != Page.Home) page = Page.Home else if (!isHome) moveTaskToBack(true) }
+        BackHandler { if (page is Page.OneTrip) page = Page.Trips else if (page is Page.Pick) page = (page as Page.Pick).back else if (page != Page.Home) page = Page.Home else if (!isHome) moveTaskToBack(true) }
 
         val accent = prefs.accent
         BoxWithConstraints(Modifier.fillMaxSize().background(Night)) {
@@ -201,31 +237,32 @@ open class MainActivity : ComponentActivity() {
             val half = constraints.maxWidth < constraints.maxHeight
             CompositionLocalProvider(LocalDensity provides Density(if (half) minOf(constraints.maxWidth / 992f, constraints.maxHeight / 1180f) else scale, 1f)) {
                 val act = HomeActions(
-                    allowLocation = ::requestLocation, allowMusic = ::requestMusic, openMaps = { openMaps() },
-                    openPlayer = { openPlayer(apps) { openSlot(SPOTIFY) } },
+                    allowLocation = ::requestLocation, allowMusic = ::requestMusic, openMaps = { openMaps(prefs.split.on) },
+                    openPlayer = { openPlayer(apps) { resolve(SPOTIFY, null, apps)?.let { open(it) } ?: openSlot(SPOTIFY) } },
                     openSlot = openSlot, changeSlot = { page = Page.Pick(it) },
-                    screenOff = { page = Page.Dark }, allApps = { page = Page.Drawer }, settings = { page = Page.Settings },
+                    screenOff = { page = Page.Dark }, allApps = { page = Page.Drawer }, settings = { page = Page.Settings() },
                     trips = { page = Page.Trips }, newTrip = { model.trips.finish(); message(R.string.trip_new) },
                 )
                 val live = model.live
-                if (half) Box(Modifier.fillMaxSize().safeDrawingPadding().studio(accent.color, middle = 496, up = 113)) {
-                    HalfHome(accent, drive, media, model.trips.current, live.lamps, live.doors, live.steer, slots, repicked, act)
-                } else Box(Modifier.fillMaxSize().safeDrawingPadding().studio(accent.color)) {
-                    Home(accent, drive, media, model.status, model.air, model.trips.current, live.lamps, live.doors, live.steer, barShown, slots, repicked, act)
+                if (half) Box(Modifier.fillMaxSize().safeDrawingPadding().studio(accent.color, middle = 496, up = 113, glow = prefs.glow)) {
+                    HalfHome(accent, drive, media, model.trips.current, live.lamps, live.doors, live.steer, prefs, slots, act)
+                } else Box(Modifier.fillMaxSize().safeDrawingPadding().studio(accent.color, glow = prefs.glow)) {
+                    Home(accent, drive, media, model.status, model.air, model.trips.current, live.lamps, live.doors, live.steer, prefs, barShown, slots, act)
                 }
             }
             CompositionLocalProvider(LocalDensity provides Density(if (half) constraints.maxWidth / 1200f else scale, 1f)) {
                 if (page != Page.Home) Box(Modifier.fillMaxSize().background(Night).safeDrawingPadding()) {
                     when (val p = page) {
-                        Page.Drawer -> Drawer(apps, { if (it.pkg == MAPS) openMaps() else open(it) }, { page = Page.Settings }, ::goHome)
-                        is Page.Pick -> Picker(p.slot.name ?: getString(p.slot.nameRes), apps, { prefs.setSlot(p.slot.id, it?.component); slotVersion++; goHome() }, ::goHome)
-                        Page.Settings -> SettingsSheet(
-                            accent, prefs.language, prefs.hideBar, prefs.keepRoute, drive.ready, media.hasAccess, isHome, opensItself,
+                        Page.Drawer -> Drawer(apps, { if (it.pkg == MAPS) openMaps(prefs.split.on) else open(it) }, { page = Page.Settings() }, ::goHome)
+                        is Page.Pick -> Picker(apps, { prefs.setSlot(p.slot, it?.component, if (p.slot in HALF_SLOTS) HALF_SLOTS else BAR_SLOTS); slotVersion++; page = p.back }, { page = p.back })
+                        is Page.Settings -> SettingsSheet(
+                            p.section, prefs, slots, model.live, Allowed(drive.ready, media.hasAccess, isHome, opensItself),
                             SettingsActions(
-                                setAccent = prefs::chooseAccent, setLanguage = { prefs.language = it; recreate() }, setHideBar = prefs::chooseHideBar, setKeepRoute = prefs::chooseKeepRoute,
+                                show = { page = Page.Settings(it) }, setLanguage = { prefs.language = it; recreate() },
+                                changeSlot = { page = Page.Pick(it, p) }, resetSlots = { prefs.resetSlots(); slotVersion++ },
                                 allowLocation = ::requestLocation, allowMusic = ::requestMusic, setHome = ::useAsHome,
                                 openItself = { tryStart(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")), Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION), Intent(Settings.ACTION_SETTINGS)) },
-                                unitSettings = { slots[UNIT_SETTINGS.id]?.let { open(it) } ?: openAndroidSettings() }, close = ::goHome,
+                                unitSettings = { slots[UNIT_SETTINGS.id]?.app?.let { open(it) } ?: openAndroidSettings() }, close = ::goHome,
                             ),
                         )
                         Page.Trips -> TripList(model.trips, { page = Page.OneTrip(it) }, ::goHome)

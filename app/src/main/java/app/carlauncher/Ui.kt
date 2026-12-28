@@ -5,6 +5,7 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.*
@@ -53,6 +54,10 @@ fun Modifier.tap(radius: Int = 24, label: String? = null, onLong: (() -> Unit)? 
         .background(if (pressed) Color(0x24FFFFFF) else Color.Transparent)
         .combinedClickable(source, null, onClickLabel = label, role = Role.Button, onLongClick = onLong, onClick = onClick)
 }
+
+/** Something here waits for the user. */
+@Composable
+fun Dot(modifier: Modifier = Modifier) = Box(modifier.size(18.dp).background(Color(0xFFFFB03A), CircleShape))
 
 @Composable
 fun Pill(text: String, fill: Color = Tile, ink: Color = Ink, onClick: () -> Unit) =

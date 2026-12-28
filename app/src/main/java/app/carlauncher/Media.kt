@@ -15,7 +15,6 @@ import android.media.session.PlaybackState
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
-import android.service.notification.NotificationListenerService
 import android.view.KeyEvent
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -26,9 +25,6 @@ import androidx.core.content.edit
 import androidx.core.graphics.scale
 import java.io.File
 import java.util.concurrent.Executors
-
-/** Empty on purpose: Android ties "who may read media sessions" to this service. It reads no notifications. */
-class MediaAccess : NotificationListenerService()
 
 /** [title] is null when a player is running but names neither the song nor itself. */
 data class NowPlaying(val title: String?, val artist: String, val art: ImageBitmap?, val playing: Boolean)
@@ -171,7 +167,7 @@ class Media(private val context: Context) {
     private val MediaController.isPlaying
         get() = playbackState?.state.let { it == PlaybackState.STATE_PLAYING || it == PlaybackState.STATE_BUFFERING }
 
-    fun toggle() = controller?.transportControls?.let { if (now?.playing == true) it.pause() else it.play() }
+    fun toggle() = controller?.transportControls?.let { if (now?.playing == true) { SideCamera.paused(); it.pause() } else it.play() }
         ?: if (hasAccess) resume() else key(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
 
     fun next() = controller?.transportControls?.skipToNext() ?: key(KeyEvent.KEYCODE_MEDIA_NEXT)

@@ -31,3 +31,4 @@ desktop.ini
 .SynologyWorkingDirectory/
 *_Conflict.*
 dist/
+__pycache__/

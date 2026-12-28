@@ -12,7 +12,7 @@ The model itself is not in this repository. Download it as glTF, then run the sc
 | --- | --- |
 | `imp.py` | glTF to `car.blend` |
 | `prep.py` | groups the parts by door and wheel, colours, grille, plate: `rig.blend` |
-| `export.py` | renders the layers: `body`, `accent`, `shadow`, `light`, and the doors `FL FR RL RR RR2 TRUNK HOOD` |
+| `export.py` | renders the layers: `body`, `accent`, `shadow`, `light`, and the doors `FL FR RL RR RR2 TRUNK HOOD`. Pictures named `_k` show the same with black paint; the app mixes the two into any colour |
 | `install.py` | copies the pictures into the app and writes `CarArt.kt` |
 
 `studio.py` holds the camera and the lights. If the camera changes, so do the numbers in `ground()` of `CarScene.kt`.

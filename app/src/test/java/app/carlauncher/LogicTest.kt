@@ -1,6 +1,7 @@
 package app.carlauncher
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -89,11 +90,78 @@ class LogicTest {
         assertEquals(0 to 16, steerRow(-32f) to steerRow(32f))
     }
 
-    @Test fun buttonKeepsItsSignOnlyForItsOwnJob() {
-        assertTrue(PHONE.fits(app("BT Phone", "a")))
-        assertTrue(CAMERA_360.fits(app("360 Camera", "a")))
-        assertTrue(!RADIO.fits(app("Spotify", "com.spotify.music")))
-        assertTrue(!PHONE.fits(app("YT Music", "a")))
-        assertTrue("an app button always takes the icon", !SPOTIFY.fits(app("Spotify Lite", "a")))
+    @Test fun appHasTheSameSignOnEveryButton() {
+        fun sign(label: String) = jobOf(app(label, "x"))?.id
+        assertEquals("avm", sign("Cam360")); assertEquals("avm", sign("360 Camera")); assertEquals("avm", sign("AVM"))
+        assertEquals("ytmusic", sign("YT Music")); assertEquals("youtube", sign("YouTube"))
+        assertEquals("link", sign("Phone Link")); assertEquals("phone", sign("BT Phone")); assertEquals("radio", sign("FM"))
+        assertNull(sign("FMovies")); assertNull(sign("Chrome"))
+    }
+
+    @Test fun googleMapsHasItsOwnSign() {
+        assertEquals("maps", jobOf(AppEntry("แผนที่", "com.google.android.apps.maps/x.Y"))?.id)
+        assertEquals("maps", jobOf(app("Maps", "x"))?.id)
+        assertNull(jobOf(app("Mapsify", "x")))
+    }
+
+    @Test fun oneAppIsOnOneButton() {
+        val youtube = app("YouTube", "com.google.android.youtube"); val spotify = app("Spotify", "com.spotify.music")
+        val avm = app("AVM", "x.avm"); val phone = app("Phone", "x.phone"); val chrome = app("Chrome", "x.chrome")
+        val apps = listOf(youtube, spotify, avm, phone, chrome)
+        fun bar(vararg picks: Pair<Slot, String>) = buttons(BAR_SLOTS, apps, { s -> picks.firstOrNull { it.first == s }?.second })
+        assertTrue("nothing chosen, nothing lost", bar().values.none { it.empty })
+        // as in the car: YouTube and Spotify also put on the phone and radio buttons
+        val b = bar(PHONE to youtube.component, RADIO to spotify.component)
+        assertEquals(listOf("spotify", "youtube"), b.filterValues { it.empty }.keys.sorted())
+        assertEquals(YOUTUBE, b.getValue("phone").job)
+        // the camera app moved to another button keeps its sign and name
+        val moved = bar(PHONE to avm.component)
+        assertEquals(CAMERA_360 to true, moved.getValue("phone").run { job to usual })
+        assertTrue(moved.getValue("avm").empty)
+        assertTrue(bar(RADIO to NO_APP).getValue("radio").empty)
+        assertNull("an app without a sign shows its own icon", bar(RADIO to chrome.component).getValue("radio").job)
+        // beside the map: follows the home screen, but an own choice comes first
+        val half = buttons(HALF_SLOTS, apps, { if (it.id == "half_radio") youtube.component else null }) { if (it.id == "half_phone") youtube.component else null }
+        assertTrue(half.getValue("half_phone").empty && !half.getValue("half_radio").empty)
+    }
+
+    @Test fun paintColoursOnlyWhatThePaintSendsBack() {
+        fun px(vararg v: Int) = v.map { it.toByte() }.toByteArray()
+        // paint, a black tyre, a half covered edge, and a cut-out the black picture does not have
+        val white = px(200, 200, 200, 255, 10, 10, 10, 255, 100, 100, 100, 128, 7, 7, 7, 255)
+        mix(white, 4, px(40, 40, 40, 255, 10, 10, 10, 255, 40, 40, 40, 255), 3, androidx.compose.ui.graphics.Color(1f, 0f, 0f))
+        val got = white.map { it.toInt() and 255 }
+        assertEquals("red keeps its light, the rest falls to the reflection", listOf(200, 40, 40, 255), got.subList(0, 4))
+        assertEquals("not paint", listOf(10, 10, 10, 255), got.subList(4, 8))
+        assertEquals(listOf(100, 20, 20, 128), got.subList(8, 12))
+        assertEquals(listOf(7, 7, 7, 255), got.subList(12, 16))
+    }
+
+    @Test fun newerVersionIsFoundNumberByNumber() {
+        assertTrue(isNewer("1.0", "0.9.3"))
+        assertTrue(isNewer("1.10", "1.9"))
+        assertTrue(isNewer("1.0.1", "1.0"))
+        assertFalse(isNewer("1.0", "1.0"))
+        assertFalse(isNewer("1", "1.0"))
+        assertFalse(isNewer("0.9", "1.0"))
+        assertFalse("not a version", isNewer("nightly", "1.0"))
+    }
+
+    @Test fun onlyOurOwnApkIsTaken() {
+        val sum = "a".repeat(64)
+        fun json(url: String, digest: String?) = """{"tag_name":"v1.1","assets":[{"name":"notes.txt"},{"name":"CarLauncher-1.1.apk","size":7,"browser_download_url":"$url"${digest?.let { ",\"digest\":\"$it\"" }.orEmpty()}}]}"""
+        val good = "https://github.com/kiraro33/CarLauncher/releases/download/v1.1/CarLauncher-1.1.apk"
+        assertEquals(Release("1.1", good, 7, sum), parseRelease(json(good, "sha256:$sum")))
+        assertNull("nothing to check it against", parseRelease(json(good, null)))
+        assertNull("from elsewhere", parseRelease(json("https://example.com/CarLauncher-1.1.apk", "sha256:$sum")))
+        assertNull(parseRelease("""{"tag_name":"v1.1","assets":[]}"""))
+    }
+
+    @Test fun onlyTheSignalBringsTheMusicBack() {
+        assertTrue("on right then", stoppedBySignal(10_000, 10_100))
+        assertTrue("between two blinks", stoppedBySignal(10_000, 9_600))
+        assertFalse("never on", stoppedBySignal(500, 0))
+        assertFalse("paused by hand some time after a turn", stoppedBySignal(10_000, 8_000))
+        assertFalse("paused by hand, then turned", stoppedBySignal(10_000, 11_000))
     }
 }

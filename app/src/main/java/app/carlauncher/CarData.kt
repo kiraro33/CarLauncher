@@ -23,6 +23,8 @@ private const val GET_BUNDLE = 12
 private const val REVERSE = 140011
 private const val DOORS = 50001
 private const val TURN = 140058 // 0 off, 1 left, 2 right, 3 both
+internal const val TURN_LEFT = 1
+internal const val TURN_RIGHT = 2
 private const val LIGHTS = 140059
 private const val STEERING = 140057 // degrees of the steering wheel divided by 540, positive to the right
 
@@ -61,9 +63,11 @@ class CarData(private val context: Context) {
     /** False also when the service does not say, or when this is another kind of head unit. */
     fun reversing() = (getInt(REVERSE) ?: 0) != 0
 
+    fun turn() = getInt(TURN)
+
     fun lamps(): Lamps? {
-        val turn = getInt(TURN) ?: return null
-        return Lamps(on = getInt(LIGHTS) == 1, left = turn == 1 || turn == 3, right = turn == 2 || turn == 3, reverse = reversing())
+        val turn = turn() ?: return null
+        return Lamps(on = getInt(LIGHTS) == 1, left = turn == TURN_LEFT || turn == 3, right = turn == TURN_RIGHT || turn == 3, reverse = reversing())
     }
 
     fun doors(): Set<Door> {
