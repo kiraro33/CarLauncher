@@ -208,7 +208,7 @@ open class MainActivity : ComponentActivity() {
             lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { while (true) { drive.refreshWeather(); model.air.refresh(drive.location); Updates.nowAndThen(this@MainActivity); delay(60_000) } }
         }
         LaunchedEffect(Unit) { withContext(Dispatchers.IO) { model.trips.load() } }
-        LaunchedEffect(page == Page.Dark, prefs.hideBar) { showSystem(dark = page == Page.Dark, hideBar = prefs.hideBar) }
+        LaunchedEffect(page == Page.Dark, prefs.hideBar.on) { showSystem(dark = page == Page.Dark, hideBar = prefs.hideBar.on) }
         // measured, not assumed: a head unit may refuse to hide its bar, and then the bar keeps its space and its clock
         val barShown = WindowInsets.safeDrawing.getTop(LocalDensity.current) > 0
 

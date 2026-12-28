@@ -170,6 +170,29 @@ class LogicTest {
         assertNull(parseRelease("""{"tag_name":"v1.1","assets":[]}"""))
     }
 
+    @Test fun playerIsToldToPlayUntilItDoes() {
+        fun step(waited: Long, playsFor: Long? = null, sinceAsked: Long = 1_000, session: Boolean = true, paused: Boolean = false, call: Boolean = false, other: Boolean = false) =
+            nextStep(waited, playsFor, sinceAsked, session, paused, call, other)
+        assertEquals(Step.PLAY, step(0))
+        assertEquals("not faster than once a second", Step.WAIT, step(200, sinceAsked = 200))
+        assertEquals("a video that did not start is asked again", Step.PLAY, step(4_000))
+        assertEquals("it may stop again", Step.WAIT, step(4_000, playsFor = 500))
+        assertEquals(Step.DONE, step(6_000, playsFor = 3_100))
+        assertEquals("its session may come back", Step.PLAY, step(3_000, session = false))
+        assertEquals(Step.KEY, step(6_000, session = false))
+        assertEquals("gives up", Step.DONE, step(15_100))
+        assertEquals("paused by hand", Step.DONE, step(0, paused = true))
+        assertEquals("never into a phone call", Step.DONE, step(0, call = true))
+        assertEquals("never over another player", Step.DONE, step(0, other = true))
+    }
+
+    @Test fun keptCoverHasItsOwnShape() {
+        assertEquals(300 to 300, coverSize(640, 640))
+        assertEquals("a video", 300 to 169, coverSize(1280, 720))
+        assertEquals("never made bigger", 120 to 90, coverSize(120, 90))
+        assertEquals(300 to 1, coverSize(4000, 2))
+    }
+
     @Test fun onlyTheSignalBringsTheMusicBack() {
         assertTrue("on right then", stoppedBySignal(10_000, 10_100))
         assertTrue("between two blinks", stoppedBySignal(10_000, 9_600))

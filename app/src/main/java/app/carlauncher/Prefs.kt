@@ -72,22 +72,10 @@ class Prefs(context: Context) {
     val split = Flag(sp, "split")
 
     /** Hide the system bar while this launcher is on screen. */
-    var hideBar by mutableStateOf(sp.getBoolean("hide_bar", true))
-        private set
-
-    fun chooseHideBar(hide: Boolean) {
-        hideBar = hide
-        sp.edit { putBoolean("hide_bar", hide) }
-    }
+    val hideBar = Flag(sp, "hide_bar")
 
     /** Off: trips are still counted, but the route and speeds are not kept. */
-    var keepRoute by mutableStateOf(sp.getBoolean("keep_route", true))
-        private set
-
-    fun chooseKeepRoute(keep: Boolean) {
-        keepRoute = keep
-        sp.edit { putBoolean("keep_route", keep) }
-    }
+    val keepRoute = Flag(sp, "keep_route")
 
     var language: String
         get() = sp.getString("lang", "th")!!

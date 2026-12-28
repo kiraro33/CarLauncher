@@ -41,6 +41,14 @@ class TripTest {
 
     @Test fun badFixDoesNotSetTheRecord() = assertEquals(60f, advance(Trip(1, t0, t0, 0.0, 60f), at(0, 60f), at(1, 180f, accuracy = 80f), 20.0).maxKmh)
 
+    @Test fun aWrongDateNeverWipesTheHistory() {
+        val year = 365 * 24 * 3600_000L
+        assertEquals("a year back", t0 - year, keptSince(t0, t0 + 60_000))
+        assertEquals("the satellites once said 2046", t0 - year, keptSince(2_413_000_000_000, t0))
+        assertTrue("the unit's clock starts in 1970", keptSince(t0, 5_000) < 0)
+        assertTrue("no trips yet", keptSince(0, t0) < 0)
+    }
+
     @Test fun chartPicksTheRightSecond() {
         val points = (0..100).map { at(it, 50f) }
         assertEquals(0, indexAt(points, -1f))
@@ -57,13 +65,15 @@ class TripTest {
     }
 
     @Test fun nearestStationWithAReading() {
-        fun s(lat: String, lon: String, pm: String) = """{"lat":"$lat","long":"$lon","AQILast":{"time":"14:00","PM25":{"value":"$pm"}}}"""
-        val all = parseStations("{\"stations\":[" + listOf(s("18.79", "98.99", "-1"), s("18.79", "98.99", "N/A"), s("18.84", "98.97", "29.0"), s("13.7", "100.5", "12")).joinToString() + "]}")
-        assertEquals(2, all.size)
-        val (station, km) = nearestStation(all, 18.79, 98.99)!!
+        fun s(lat: String, lon: String, pm: String, date: String = "2026-12-26") = """{"lat":"$lat","long":"$lon","AQILast":{"date":"$date","time":"14:00","PM25":{"value":"$pm"}}}"""
+        val all = parseStations("{\"stations\":[" + listOf(s("18.79", "98.99", "-1"), s("18.79", "98.99", "N/A"), s("18.79", "98.99", "3", date = "2026-12-21"), s("18.79", "98.99", "4", date = ""), s("18.84", "98.97", "29.0"), s("13.7", "100.5", "12")).joinToString() + "]}")
+        assertEquals("without a value or a date it is no reading", 3, all.size)
+        val (station, km) = nearestStation(all, 18.79, 98.99, t0)!! // t0 is 14:00 in Thailand
         assertEquals(29.0, station.pm25, 0.0)
         assertEquals(5.9, km, 0.2)
-        assertNull("another country", nearestStation(all, 35.0, 135.0))
+        assertNull("another country", nearestStation(all, 35.0, 135.0, t0))
+        assertEquals("three hours later it still counts", 29.0, nearestStation(all, 18.79, 98.99, t0 + 3 * 3600_000)!!.first.pm25, 0.0)
+        assertNull("the next day nobody has a reading", nearestStation(all, 18.79, 98.99, t0 + 24 * 3600_000))
     }
 
     @Test fun airLevels() {

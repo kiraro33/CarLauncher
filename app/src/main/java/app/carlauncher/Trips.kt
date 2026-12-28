@@ -13,6 +13,7 @@ import android.provider.MediaStore
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.core.content.edit
 import java.io.File
 import java.io.OutputStream
 import java.text.SimpleDateFormat
@@ -30,6 +31,9 @@ data class Point(val t: Long, val lat: Double, val lon: Double, val kmh: Float, 
 
 const val TRIP_BREAK_MS = 30 * 60_000L
 private const val KEEP_MS = 365 * 24 * 3600_000L
+
+/** Trips that ended before this are deleted: a year back from the newest trip or from the clock, whichever is earlier. Either may be wrong, and must not wipe the history. */
+fun keptSince(newest: Long, clock: Long) = minOf(newest, clock) - KEEP_MS
 
 /** A longer stop starts a new trip; so does a clock that went backwards. */
 fun startsNewTrip(last: Trip?, t: Long) = last == null || t - last.end > TRIP_BREAK_MS || t < last.start
@@ -93,6 +97,7 @@ fun Context.saveToDownloads(name: String, type: String, write: (OutputStream) ->
 class TripLog private constructor(private val context: Context) {
     private val db = Db(context).apply { setWriteAheadLoggingEnabled(true) }
     private val main = Handler(Looper.getMainLooper())
+    private val store = context.getSharedPreferences("trips", Context.MODE_PRIVATE)
     private var trip: Trip? = null
     private var previous: Point? = null
     private var stored: Point? = null
@@ -106,13 +111,13 @@ class TripLog private constructor(private val context: Context) {
     fun load() {
         if (loaded) return
         loaded = true
-        // a year back from the newest trip, not from the clock: a wrong clock at start-up must not wipe the history
-        val old = (trips(1).firstOrNull()?.end ?: 0) - KEEP_MS
+        val last = read("id DESC LIMIT 1").firstOrNull() // the last one recorded, whatever its date
+        val old = keptSince(last?.end ?: 0, System.currentTimeMillis())
         db.writableDatabase.run {
             delete("point", "trip IN (SELECT id FROM trip WHERE stop < ?)", arrayOf("$old"))
             delete("trip", "stop < ?", arrayOf("$old"))
         }
-        show(trips(1).firstOrNull())
+        show(last?.takeIf { it.start != store.getLong("finished", 0) })
     }
 
     @Synchronized
@@ -150,13 +155,18 @@ class TripLog private constructor(private val context: Context) {
         show(next)
     }
 
-    /** The next drive starts a new trip, however short the stop. */
+    /** The next drive starts a new trip, however short the stop, also when the car is switched off before it. */
     @Synchronized
-    fun finish() = show(null)
+    fun finish() {
+        trip?.let { store.edit { putLong("finished", it.start) } } // not its id: that is given again after deleting
+        show(null)
+    }
 
     @Synchronized
-    fun trips(limit: Int = 1000): List<Trip> =
-        db.readableDatabase.rawQuery("SELECT id,start,stop,meters,max FROM trip ORDER BY start DESC LIMIT $limit", null).use { c ->
+    fun trips() = read("start DESC")
+
+    private fun read(order: String): List<Trip> =
+        db.readableDatabase.rawQuery("SELECT id,start,stop,meters,max FROM trip ORDER BY $order", null).use { c ->
             List(c.count) { c.moveToNext(); Trip(c.getLong(0), c.getLong(1), c.getLong(2), c.getDouble(3), c.getFloat(4)) }
         }
 

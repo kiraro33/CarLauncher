@@ -16,12 +16,10 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
@@ -108,8 +106,9 @@ fun Modifier.studio(accent: Color, middle: Int = 1120, up: Int = 0, glow: Float 
 
 @Composable
 private fun Clock(weather: Weather?, status: Status, barShown: Boolean, modifier: Modifier) {
-    var now by remember { mutableStateOf(Date()) }
-    LaunchedEffect(Unit) { while (true) { now = Date(); delay(60_000 - System.currentTimeMillis() % 60_000) } }
+    var minute by remember { mutableLongStateOf(System.currentTimeMillis() / 60_000) }
+    LaunchedEffect(Unit) { while (true) { minute = System.currentTimeMillis() / 60_000; delay(1_000) } } // the unit may set its clock at any time
+    val now = Date(minute * 60_000)
     val locale = LocalConfiguration.current.locales[0]
     Column(modifier, horizontalAlignment = Alignment.End) {
         // the bar has a clock and these icons of its own

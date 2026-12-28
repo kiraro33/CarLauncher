@@ -1,4 +1,4 @@
-# Opens the launcher in a 2000x1200 Android 13 window on this PC. Close the window to stop.
+# Opens the launcher in a 2000x1200 Android 11 window (the newest that can split the screen) on this PC. Close the window to stop.
 $dev = if ($env:CARLAUNCHER_DEV) { $env:CARLAUNCHER_DEV } else { "$HOME\AndroidDev" }
 $env:JAVA_HOME = "$dev\jdk"
 $env:ANDROID_HOME = $env:ANDROID_SDK_ROOT = "$dev\sdk"
@@ -6,13 +6,13 @@ $env:ANDROID_USER_HOME = "$dev\home"
 $env:ANDROID_AVD_HOME = "$dev\home\avd"
 # -e below: only ever talk to the emulator, never to a phone on USB
 $adb = "$dev\sdk\platform-tools\adb.exe"
-$avd = "$env:ANDROID_AVD_HOME\car.avd"
+$avd = "$env:ANDROID_AVD_HOME\car11.avd"
 if (-not (Test-Path $avd)) {
     New-Item -ItemType Directory -Force $avd | Out-Null
     Copy-Item "$PSScriptRoot\tools\car-avd.ini" "$avd\config.ini"
-    Set-Content "$avd\..\car.ini" "path=$avd", 'target=android-33' -Encoding ascii
+    Set-Content "$avd\..\car11.ini" "path=$avd", 'target=android-30' -Encoding ascii
 }
-$emu = Start-Process "$dev\sdk\emulator\emulator.exe" -PassThru -WindowStyle Hidden -ArgumentList '-avd car -no-audio -no-boot-anim -no-snapshot -no-metrics -gpu host'
+$emu = Start-Process "$dev\sdk\emulator\emulator.exe" -PassThru -WindowStyle Hidden -ArgumentList '-avd car11 -feature GLESDynamicVersion -no-audio -no-boot-anim -no-snapshot -no-metrics -gpu host'
 Write-Host 'Starting, about a minute...'
 $limit = (Get-Date).AddMinutes(3)
 do {

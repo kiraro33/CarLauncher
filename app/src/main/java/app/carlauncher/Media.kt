@@ -25,6 +25,23 @@ import androidx.core.content.edit
 import androidx.core.graphics.scale
 import java.io.File
 import java.util.concurrent.Executors
+import kotlin.math.roundToInt
+
+internal val MediaController.isPlaying
+    get() = playbackState?.state.let { it == PlaybackState.STATE_PLAYING || it == PlaybackState.STATE_BUFFERING }
+
+/** As a hardware button would: it goes to whoever made sound last, and works without media access. */
+internal fun Context.pressMediaKey(code: Int) {
+    val audio = getSystemService(AudioManager::class.java)
+    audio.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, code))
+    audio.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_UP, code))
+}
+
+/** Width and height to keep a cover in: small, and in its own shape, as that of a video is wide. */
+internal fun coverSize(width: Int, height: Int): Pair<Int, Int> {
+    val k = (300f / maxOf(width, height)).coerceAtMost(1f)
+    return (width * k).roundToInt().coerceAtLeast(1) to (height * k).roundToInt().coerceAtLeast(1)
+}
 
 /** [title] is null when a player is running but names neither the song nor itself. */
 data class NowPlaying(val title: String?, val artist: String, val art: ImageBitmap?, val playing: Boolean)
@@ -59,7 +76,10 @@ private class LastSong(context: Context) {
         song = now.copy(playing = false)
         store.edit { putString("pkg", from); putString("title", now.title); putString("artist", now.artist) }
         writer.execute {
-            runCatching { if (art == null) cover.delete() else cover.outputStream().use { art.scale(300, 300).compress(Bitmap.CompressFormat.PNG, 100, it) } }
+            runCatching {
+                if (art == null) cover.delete()
+                else coverSize(art.width, art.height).let { (w, h) -> cover.outputStream().use { art.scale(w, h).compress(Bitmap.CompressFormat.PNG, 100, it) } }
+            }
         }
     }
 }
@@ -140,7 +160,7 @@ class Media(private val context: Context) {
 
     /** Wakes the player of the last song with the play key, as a headset would, and opens it if that does not help. */
     private fun resume() {
-        val pkg = last.pkg ?: return key(KeyEvent.KEYCODE_MEDIA_PLAY)
+        val pkg = last.pkg ?: return context.pressMediaKey(KeyEvent.KEYCODE_MEDIA_PLAY)
         val pm = context.packageManager
         val receiver = pm.queryBroadcastReceivers(Intent(Intent.ACTION_MEDIA_BUTTON).setPackage(pkg), 0).firstOrNull()?.activityInfo
         if (receiver != null) for (action in listOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP)) {
@@ -164,14 +184,11 @@ class Media(private val context: Context) {
     private fun appName(pkg: String): String? =
         runCatching { context.packageManager.run { getApplicationLabel(getApplicationInfo(pkg, 0)).toString() } }.getOrNull()
 
-    private val MediaController.isPlaying
-        get() = playbackState?.state.let { it == PlaybackState.STATE_PLAYING || it == PlaybackState.STATE_BUFFERING }
-
     fun toggle() = controller?.transportControls?.let { if (now?.playing == true) { SideCamera.paused(); it.pause() } else it.play() }
-        ?: if (hasAccess) resume() else key(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
+        ?: if (hasAccess) resume() else context.pressMediaKey(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
 
-    fun next() = controller?.transportControls?.skipToNext() ?: key(KeyEvent.KEYCODE_MEDIA_NEXT)
-    fun previous() = controller?.transportControls?.skipToPrevious() ?: key(KeyEvent.KEYCODE_MEDIA_PREVIOUS)
+    fun next() = controller?.transportControls?.skipToNext() ?: context.pressMediaKey(KeyEvent.KEYCODE_MEDIA_NEXT)
+    fun previous() = controller?.transportControls?.skipToPrevious() ?: context.pressMediaKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS)
 
     val playerPackage get() = controller?.packageName ?: last.pkg
 
@@ -180,12 +197,5 @@ class Media(private val context: Context) {
         controller?.sessionActivity?.send() != null
     } catch (_: PendingIntent.CanceledException) {
         false
-    }
-
-    /** Works without media access, for players that listen to hardware buttons. */
-    private fun key(code: Int) {
-        val audio = context.getSystemService(AudioManager::class.java)
-        audio.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, code))
-        audio.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_UP, code))
     }
 }

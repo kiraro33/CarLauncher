@@ -21,7 +21,7 @@ class TripService : Service() {
     private val manager by lazy { getSystemService(LocationManager::class.java) }
     private val listener = object : LocationListener {
         override fun onLocationChanged(l: Location) {
-            if (l.hasSpeed()) TripLog.get(this@TripService).add(l, Prefs(this@TripService).keepRoute)
+            if (l.hasSpeed()) TripLog.get(this@TripService).add(l, Prefs(this@TripService).keepRoute.on)
         }
         override fun onProviderEnabled(provider: String) {}
         override fun onProviderDisabled(provider: String) {}

@@ -92,20 +92,20 @@ class CarData(private val context: Context) {
     }
 
     fun doors(): Set<Door> {
-        val state = call(GET_BUNDLE, DOORS) { if (it.readInt() != 0) Bundle.CREATOR.createFromParcel(it) else null } ?: return emptySet()
+        val state = getBundle(DOORS) ?: return emptySet()
         return Door.entries.filter { state.getInt(it.key) != 0 }.toSet()
     }
 
     /** Null while the car has not said anything: the service answers zero then, and below zero when the car has no average. */
     fun fuel(): Fuel? {
-        fun ask(what: Int) = call(GET_BUNDLE, what) { if (it.readInt() != 0) Bundle.CREATOR.createFromParcel(it) else null }
-        val average = ask(FUEL_AVERAGE)?.takeIf { it.getFloat("value") != 0f } ?: return null
-        return Fuel(kmPerLitre(average.getFloat("value"), average.getInt("unit", -1)), ask(FUEL_NOW)?.let { fuelBar(it.getFloat("value", -1f), it.getInt("unit", -1)) })
+        val average = getBundle(FUEL_AVERAGE)?.takeIf { it.getFloat("value") != 0f } ?: return null
+        return Fuel(kmPerLitre(average.getFloat("value"), average.getInt("unit", -1)), getBundle(FUEL_NOW)?.let { fuelBar(it.getFloat("value", -1f), it.getInt("unit", -1)) })
     }
 
     fun steering(): Float = call(GET_FLOAT, STEERING) { it.readFloat() } ?: 0f
 
     private fun getInt(what: Int) = call(GET_INT, what) { it.readInt() }
+    private fun getBundle(what: Int) = call(GET_BUNDLE, what) { if (it.readInt() != 0) Bundle.CREATOR.createFromParcel(it) else null }
 
     private fun <T> call(code: Int, what: Int, read: (Parcel) -> T?): T? {
         if (code != GET_INT && code != GET_FLOAT && code != GET_BUNDLE) return null
@@ -130,8 +130,8 @@ class CarData(private val context: Context) {
 
 /** Lamps, doors, steering and fuel use of the car, looked up a few times a second while our screen is on. No lamps when the unit does not tell. */
 class CarLive(context: Context) {
+    private companion object { val handler by lazy { Handler(HandlerThread("carlive").apply { start() }.looper) } } // one for all screens: each split screen is a new one
     private val car = CarData(context)
-    private val handler by lazy { Handler(HandlerThread("carlive").apply { start() }.looper) }
     private val main = Handler(Looper.getMainLooper())
     private var leftAt = 0L
     private var rightAt = 0L

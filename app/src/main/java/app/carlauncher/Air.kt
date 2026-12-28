@@ -9,10 +9,14 @@ import androidx.compose.ui.graphics.Color
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
+import java.text.SimpleDateFormat
+import java.util.Locale
+import java.util.TimeZone
 import kotlin.math.cos
 import kotlin.math.hypot
 
-data class Station(val lat: Double, val lon: Double, val pm25: Double, val time: String) {
+/** [time] is how the station writes the hour of its reading, [at] the same as a moment. */
+data class Station(val lat: Double, val lon: Double, val pm25: Double, val time: String, val at: Long) {
     fun kmFrom(lat: Double, lon: Double) = hypot((this.lat - lat) * 111.2, (this.lon - lon) * 111.2 * cos(Math.toRadians(lat)))
 }
 
@@ -34,17 +38,17 @@ class Air {
             withContext(Dispatchers.IO) { runCatching { parseStations(httpGet("https://air4thai.pcd.go.th/services/getNewAQI_JSON.php")) }.getOrNull() }
                 ?.takeIf { it.isNotEmpty() }?.let { stations = it; loadedAt = now }
         }
-        // readings hours old would mislead in the burning season
-        if (now - loadedAt > 4 * 3600_000L) stations = emptyList()
-        nearest = l?.let { nearestStation(stations, it.latitude, it.longitude) }
+        nearest = l?.let { nearestStation(stations, it.latitude, it.longitude, System.currentTimeMillis()) }
     }
 }
 
-fun nearestStation(stations: List<Station>, lat: Double, lon: Double): Pair<Station, Double>? =
-    stations.map { it to it.kmFrom(lat, lon) }.minByOrNull { it.second }?.takeIf { it.second <= 150 }
+/** A station that fell silent keeps its last reading in the list for days, and readings hours old would mislead in the burning season. */
+fun nearestStation(stations: List<Station>, lat: Double, lon: Double, now: Long): Pair<Station, Double>? =
+    stations.filter { now - it.at <= 4 * 3600_000L }.map { it to it.kmFrom(lat, lon) }.minByOrNull { it.second }?.takeIf { it.second <= 150 }
 
 fun parseStations(json: String): List<Station> {
     val all = JSONObject(json.removePrefix("\uFEFF")).getJSONArray("stations")
+    val clock = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).apply { timeZone = TimeZone.getTimeZone("Asia/Bangkok") }
     return (0 until all.length()).mapNotNull { i ->
         val s = all.getJSONObject(i)
         val last = s.optJSONObject("AQILast") ?: return@mapNotNull null
@@ -52,7 +56,9 @@ fun parseStations(json: String): List<Station> {
         val pm = last.optJSONObject("PM25")?.optString("value")?.toDoubleOrNull()?.takeIf { it >= 0 } ?: return@mapNotNull null
         val lat = s.optString("lat").toDoubleOrNull() ?: return@mapNotNull null
         val lon = s.optString("long").toDoubleOrNull() ?: return@mapNotNull null
-        Station(lat, lon, pm, last.optString("time"))
+        val time = last.optString("time")
+        val at = runCatching { clock.parse("${last.optString("date")} $time") }.getOrNull() ?: return@mapNotNull null
+        Station(lat, lon, pm, time, at.time)
     }
 }
 

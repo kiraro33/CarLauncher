@@ -67,7 +67,7 @@ fun SettingsSheet(section: Section, prefs: Prefs, slots: Map<String, Button>, li
                 Section.BUTTONS -> Buttons(prefs, slots, accent, act)
                 Section.SCREEN -> Group {
                     Item(R.string.language) { listOf("th" to "ไทย", "en" to "English").forEach { (code, name) -> Choice(name, code == prefs.language, accent) { act.setLanguage(code) } } }
-                    Toggle(R.string.top_bar, !prefs.hideBar, accent) { prefs.chooseHideBar(!it) }
+                    Toggle(R.string.top_bar, !prefs.hideBar.on, accent) { prefs.hideBar.set(!it) }
                     Toggle(R.string.air, prefs.air, accent)
                     Toggle(R.string.set_trip, prefs.trip, accent)
                     if (live.fuel != null) Toggle(R.string.set_fuel, prefs.fuel, accent)
@@ -78,7 +78,7 @@ fun SettingsSheet(section: Section, prefs: Prefs, slots: Map<String, Button>, li
                     Permission(R.string.perm_music, allowed.music, accent, act.allowMusic)
                     Toggle(R.string.use_as_home, allowed.isHome, accent, act.setHome)
                     if (allowed.isHome) Permission(R.string.auto_home, allowed.opensItself, accent, act.openItself)
-                    Toggle(R.string.keep_route, prefs.keepRoute, accent, prefs::chooseKeepRoute)
+                    Toggle(R.string.keep_route, prefs.keepRoute, accent)
                     Item(R.string.unit_settings) { Pill(stringResource(R.string.set_open), onClick = act.unitSettings) }
                 }
                 Section.ABOUT -> Group {

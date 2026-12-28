@@ -25,12 +25,27 @@ private const val DARK = 700L // the dark half of a blink, and some time to ask 
 /** Did the player stop at [paused] because of a signal seen at [lit]? The camera takes the sound while the signal is on, not some time before or after. */
 internal fun stoppedBySignal(paused: Long, lit: Long) = lit > 0 && lit in paused - DARK..paused + DARK
 
+private const val PATIENCE = 15_000L // a video app needs its time to get back on the screen
+
+internal enum class Step { WAIT, PLAY, KEY, DONE }
+
+/**
+ * What to do about a player the camera stopped, [waited] after the camera closed. Asking once is not enough for a video: its app plays only on
+ * the screen, and may stop again while the screen is being split. [playsFor]: null while it is silent. [sinceAsked]: since it was last told to play.
+ */
+internal fun nextStep(waited: Long, playsFor: Long?, sinceAsked: Long, hasSession: Boolean, pausedByHand: Boolean, inCall: Boolean, otherPlays: Boolean): Step = when {
+    waited > PATIENCE || pausedByHand || inCall || otherPlays -> Step.DONE // not into a phone call, not over what somebody started or stopped in the meantime
+    playsFor != null -> if (playsFor > 3_000) Step.DONE else Step.WAIT
+    sinceAsked < 1_000 -> Step.WAIT
+    !hasSession && waited > 5_000 -> Step.KEY // no session to talk to: the play key goes to whoever made sound last
+    else -> Step.PLAY
+}
+
 /**
  * SPD head units show the camera in the side mirror while the turn signal is on. It takes the sound, and the music stays off after it,
  * and beside our screen it gets only half the display. So the split screen makes way for it, and music and split screen come back after it.
  */
 object SideCamera {
-    private const val PATIENCE = 15_000L // a video app needs its time to get back on the screen
     private const val OVER = 1_500L // the signal has been off for so long: it is not just between two blinks, and the unit has closed the camera
     private val handler by lazy { Handler(HandlerThread("sidecamera").apply { start() }.looper) } // everything private here is only touched on its thread
     private val main = Handler(Looper.getMainLooper())
@@ -72,10 +87,10 @@ object SideCamera {
     private var onSessions = MediaSessionManager.OnActiveSessionsChangedListener { }
 
     private class Player(val controller: MediaController, val onStop: (MediaController) -> Unit) : MediaController.Callback() {
-        var plays = controller.plays
+        var plays = controller.isPlaying
         override fun onPlaybackStateChanged(state: PlaybackState?) {
             val before = plays
-            plays = controller.plays
+            plays = controller.isPlaying
             if (before && !plays) onStop(controller)
         }
     }
@@ -142,29 +157,18 @@ object SideCamera {
         }
     }
 
-    /**
-     * Tells [player] to play until it does. Once is not enough for a video: its app plays only on the screen, and it may stop again
-     * while the screen is being split. True when there is nothing left to do.
-     */
+    /** Tells [player] to play until it does. True when there is nothing left to do. */
     private fun playsAgain(app: Context, player: MediaController, now: Long): Boolean {
-        val audio = app.getSystemService(AudioManager::class.java)
         val active = players.values.firstOrNull { it.controller.packageName == player.packageName }?.controller // it may have a new session by now
-        val waited = now - lit - OVER
-        // not into a phone call, not over what somebody started or stopped in the meantime
-        if (waited > PATIENCE || pausedByHand > stoppedAt || audio.mode != AudioManager.MODE_NORMAL || players.values.any { it.plays && it.controller.packageName != player.packageName }) return true
-        if ((active ?: player).plays) {
-            if (playsSince == 0L) playsSince = now
-            return now - playsSince > 3_000
-        }
-        playsSince = 0
-        if (now - askedAt < 1_000) return false
-        askedAt = now
-        if (active == null && waited > 5_000) { // no session to talk to: the play key goes to whoever made sound last
-            audio.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_MEDIA_PLAY))
-            audio.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_MEDIA_PLAY))
-        } else (active ?: player).transportControls.play()
-        return false
+        playsSince = if (!(active ?: player).isPlaying) 0 else if (playsSince == 0L) now else playsSince
+        val step = nextStep(
+            waited = now - lit - OVER, playsFor = if (playsSince == 0L) null else now - playsSince, sinceAsked = now - askedAt, hasSession = active != null,
+            pausedByHand = pausedByHand > stoppedAt, inCall = app.getSystemService(AudioManager::class.java).mode != AudioManager.MODE_NORMAL,
+            otherPlays = players.values.any { it.plays && it.controller.packageName != player.packageName },
+        )
+        if (step == Step.PLAY || step == Step.KEY) askedAt = now
+        if (step == Step.PLAY) (active ?: player).transportControls.play()
+        if (step == Step.KEY) app.pressMediaKey(KeyEvent.KEYCODE_MEDIA_PLAY)
+        return step == Step.DONE
     }
-
-    private val MediaController.plays get() = playbackState?.state.let { it == PlaybackState.STATE_PLAYING || it == PlaybackState.STATE_BUFFERING }
 }
