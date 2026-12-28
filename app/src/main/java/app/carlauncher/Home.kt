@@ -187,18 +187,16 @@ private fun Speed(drive: Drive, allow: () -> Unit, modifier: Modifier) {
 @Composable
 private fun FuelUse(fuel: Fuel, accent: Accent) {
     Spacer(Modifier.height(26.dp))
-    if (fuel.now != null) {
-        val now by animateFloatAsState(fuel.now, tween(900), label = "fuel")
-        Canvas(Modifier.size(300.dp, 8.dp)) {
-            fun line(length: Float, color: Color) = drawRoundRect(color, size = size.copy(width = length), cornerRadius = CornerRadius(size.height / 2))
-            line(size.width, Color(0xFF2C2F37))
-            if (now > 0) line((size.width * now).coerceAtLeast(size.height), accent.color)
-        }
-        Spacer(Modifier.height(14.dp))
+    val now by animateFloatAsState(fuel.now ?: 0f, tween(900), label = "fuel")
+    Canvas(Modifier.size(300.dp, 8.dp)) {
+        fun line(length: Float, color: Color) = drawRoundRect(color, size = size.copy(width = length), cornerRadius = CornerRadius(size.height / 2))
+        line(size.width, Color(0xFF2C2F37)) // always there, also without a value
+        if (now > 0) line((size.width * now).coerceAtLeast(size.height), accent.color)
     }
+    Spacer(Modifier.height(14.dp))
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
         Glyph(Icons.Fuel, stringResource(R.string.set_fuel), 38, Dim)
-        Txt(String.format(Locale.ROOT, "%.1f", fuel.average), 40, bold = true)
+        Txt(fuel.average?.let { String.format(Locale.ROOT, "%.1f", it) } ?: "–", 40, bold = true)
         Txt(stringResource(R.string.km_per_litre), 32, Dim)
     }
 }

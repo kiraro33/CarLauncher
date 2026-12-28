@@ -15,6 +15,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.core.content.edit
 
 private const val PACKAGE = "com.spd.carinfo"
 private const val GET_INT = 9 // the calls that change something in the car have other numbers, and none is ever made here
@@ -33,8 +34,8 @@ private const val STEERING = 140057 // degrees of the steering wheel divided by 
 /** What the car says about its lamps and gear. Its CAN box sends nothing about high beam, fog lamps or brake: a raw log showed none. */
 data class Lamps(val on: Boolean, val left: Boolean, val right: Boolean, val reverse: Boolean)
 
-/** [average] in km/l. [now] is how far the car's own bar for this moment is filled, from 0 to 1: it tells no number for that. Null when it tells neither. */
-data class Fuel(val average: Float, val now: Float?)
+/** [average] in km/l. [now] is how far the car's own bar for this moment is filled, from 0 to 1: it tells no number for that. Null is what the car does not know. */
+data class Fuel(val average: Float?, val now: Float?)
 
 private const val PER_LITRE = 1 // the unit of a car set to km/l
 private const val BAR_STEPS = 21f
@@ -95,10 +96,11 @@ class CarData(private val context: Context) {
         return Door.entries.filter { state.getInt(it.key) != 0 }.toSet()
     }
 
+    /** Null while the car has not said anything: the service answers zero then, and below zero when the car has no average. */
     fun fuel(): Fuel? {
         fun ask(what: Int) = call(GET_BUNDLE, what) { if (it.readInt() != 0) Bundle.CREATOR.createFromParcel(it) else null }
-        val average = ask(FUEL_AVERAGE)?.let { kmPerLitre(it.getFloat("value"), it.getInt("unit", -1)) } ?: return null
-        return Fuel(average, ask(FUEL_NOW)?.let { fuelBar(it.getFloat("value", -1f), it.getInt("unit", -1)) })
+        val average = ask(FUEL_AVERAGE)?.takeIf { it.getFloat("value") != 0f } ?: return null
+        return Fuel(kmPerLitre(average.getFloat("value"), average.getInt("unit", -1)), ask(FUEL_NOW)?.let { fuelBar(it.getFloat("value", -1f), it.getInt("unit", -1)) })
     }
 
     fun steering(): Float = call(GET_FLOAT, STEERING) { it.readFloat() } ?: 0f
@@ -140,7 +142,10 @@ class CarLive(context: Context) {
         private set
     var steer by mutableFloatStateOf(0f)
         private set
-    var fuel by mutableStateOf<Fuel?>(null)
+    private val store = context.getSharedPreferences("car", Context.MODE_PRIVATE)
+
+    /** Stays once the car has told an average for the first time, also over a restart, so that nothing on the screen comes and goes. */
+    var fuel by mutableStateOf(store.getFloat("fuel", 0f).takeIf { it > 0 }?.let { Fuel(it, null) })
         private set
     private var round = 0
 
@@ -150,7 +155,7 @@ class CarLive(context: Context) {
             val wheels = wheelAngle(car.steering())
             main.post { steer = wheels }
             if (round++ % 2 != 0) return // the steering wheel moves faster than anything else
-            if (round % 8 == 1) car.fuel()?.let { main.post { fuel = it } } // the last one stays while the service is away
+            if (round % 8 == 1) car.fuel().let { main.post { show(it) } }
             val now = SystemClock.elapsedRealtime()
             val seen = car.lamps()
             if (seen?.left == true) leftAt = now
@@ -160,6 +165,12 @@ class CarLive(context: Context) {
             val open = car.doors()
             main.post { lamps = steady; doors = open }
         }
+    }
+
+    private fun show(told: Fuel?) {
+        val average = told?.average
+        if (average != null && average != fuel?.average) store.edit { putFloat("fuel", average) }
+        fuel = if (told == null || average == null && fuel == null) fuel?.copy(now = null) else told
     }
 
     fun start() {
