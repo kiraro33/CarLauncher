@@ -46,6 +46,16 @@
             </intent-filter>
         </activity>
 
+        <!-- our screen in the left half of a split screen, beside the map -->
+        <activity
+            android:name=".HalfActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|uiMode|keyboard|keyboardHidden|navigation"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:resizeableActivity="true"
+            android:screenOrientation="sensorLandscape"
+            android:taskAffinity="" />
+
         <!-- Off until the user turns it on in Settings, so installing never touches the stock home screen.
              Turning it off again hands Home back to the stock launcher. -->
         <activity-alias

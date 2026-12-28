@@ -59,11 +59,15 @@ internal class Model(app: Application) : AndroidViewModel(app) {
     val status = Status(app)
     val air = Air()
     val trips = TripLog.get(app)
+    val live = CarLive(app)
     var page by mutableStateOf<Page>(Page.Home)
     var apps by mutableStateOf<List<AppEntry>?>(null) // null until the first load is done
 }
 
-class MainActivity : ComponentActivity() {
+/** The same screen beside the map. A class of its own, as the home screen itself cannot be put into a split screen. */
+class HalfActivity : MainActivity()
+
+open class MainActivity : ComponentActivity() {
     private val model by viewModels<Model>()
     private val prefs get() = model.prefs
     private val drive get() = model.drive
@@ -75,7 +79,7 @@ class MainActivity : ComponentActivity() {
     private var opensItself by mutableStateOf(false)
     private val homeAlias by lazy { ComponentName(this, "app.carlauncher.HomeAlias") }
 
-    private companion object { var latest: WeakReference<MainActivity>? = null }
+    private companion object { var latest: WeakReference<MainActivity>? = null; var half: WeakReference<MainActivity>? = null; var slotVersion by mutableIntStateOf(0) }
 
     private val askLocation = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { drive.start(); recordTrips() }
 
@@ -86,8 +90,10 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // Home and CarStart start us in tasks of a different kind; two of us would do everything twice
-        latest?.get()?.let { if (it.taskId != taskId) it.finishAndRemoveTask() }
-        latest = WeakReference(this)
+        // the home screen stays when we open beside the map: taking it away while Android splits the screen breaks the home key
+        val same = if (this is HalfActivity) half else latest
+        same?.get()?.let { if (it.taskId != taskId) it.finishAndRemoveTask() }
+        if (this is HalfActivity) half = WeakReference(this) else latest = WeakReference(this)
         enableEdgeToEdge(SystemBarStyle.dark(0), SystemBarStyle.dark(0))
         setContent { Root() }
         if (!prefs.askedLocation) {
@@ -98,9 +104,11 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        if (this !is HalfActivity) { half?.get()?.finishAndRemoveTask(); half = null } // back home from the split screen
         drive.start()
         media.start()
         model.status.start()
+        model.live.start()
     }
 
     override fun onResume() {
@@ -127,6 +135,7 @@ class MainActivity : ComponentActivity() {
         drive.stop()
         media.stop()
         model.status.stop()
+        model.live.stop()
     }
 
     private fun recordTrips() {
@@ -144,7 +153,6 @@ class MainActivity : ComponentActivity() {
         val loaded = model.apps
         val apps = loaded.orEmpty()
         var pending by remember { mutableStateOf<Slot?>(null) } // tapped before the apps were known
-        var slotVersion by remember { mutableIntStateOf(0) }
         val lifecycle = LocalLifecycleOwner.current.lifecycle
         LaunchedEffect(Unit) {
             lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -178,7 +186,7 @@ class MainActivity : ComponentActivity() {
             when {
                 loaded == null -> pending = s
                 app != null -> open(app)
-                s === PHONE -> openDialer()
+                s.nameRes == PHONE.nameRes -> openDialer()
                 else -> page = Page.Pick(s)
             }
         }
@@ -189,22 +197,27 @@ class MainActivity : ComponentActivity() {
         BoxWithConstraints(Modifier.fillMaxSize().background(Night)) {
             // Lay out in design pixels (2000 wide), whatever density the head unit reports.
             val scale = minOf(constraints.maxWidth / 2000f, constraints.maxHeight / 1180f)
-            CompositionLocalProvider(LocalDensity provides Density(scale, 1f)) {
-                Box(Modifier.fillMaxSize().safeDrawingPadding().studio(accent.color)) {
-                    Home(
-                        accent, drive, media, model.status, model.air, model.trips.current, barShown, slots, repicked,
-                        HomeActions(
-                            allowLocation = ::requestLocation, allowMusic = ::requestMusic, openMaps = { openMaps() },
-                            openPlayer = { openPlayer(apps) { openSlot(SPOTIFY) } },
-                            openSlot = openSlot, changeSlot = { page = Page.Pick(it) },
-                            screenOff = { page = Page.Dark }, allApps = { page = Page.Drawer }, settings = { page = Page.Settings },
-                            trips = { page = Page.Trips }, newTrip = { model.trips.finish(); message(R.string.trip_new) },
-                        ),
-                    )
+            // beside the map there is a simpler screen of its own, 992 wide
+            val half = constraints.maxWidth < constraints.maxHeight
+            CompositionLocalProvider(LocalDensity provides Density(if (half) minOf(constraints.maxWidth / 992f, constraints.maxHeight / 1180f) else scale, 1f)) {
+                val act = HomeActions(
+                    allowLocation = ::requestLocation, allowMusic = ::requestMusic, openMaps = { openMaps() },
+                    openPlayer = { openPlayer(apps) { openSlot(SPOTIFY) } },
+                    openSlot = openSlot, changeSlot = { page = Page.Pick(it) },
+                    screenOff = { page = Page.Dark }, allApps = { page = Page.Drawer }, settings = { page = Page.Settings },
+                    trips = { page = Page.Trips }, newTrip = { model.trips.finish(); message(R.string.trip_new) },
+                )
+                val live = model.live
+                if (half) Box(Modifier.fillMaxSize().safeDrawingPadding().studio(accent.color, middle = 496, up = 113)) {
+                    HalfHome(accent, drive, media, model.trips.current, live.lamps, live.doors, live.steer, slots, repicked, act)
+                } else Box(Modifier.fillMaxSize().safeDrawingPadding().studio(accent.color)) {
+                    Home(accent, drive, media, model.status, model.air, model.trips.current, live.lamps, live.doors, live.steer, barShown, slots, repicked, act)
                 }
+            }
+            CompositionLocalProvider(LocalDensity provides Density(if (half) constraints.maxWidth / 1200f else scale, 1f)) {
                 if (page != Page.Home) Box(Modifier.fillMaxSize().background(Night).safeDrawingPadding()) {
                     when (val p = page) {
-                        Page.Drawer -> Drawer(apps, { open(it) }, { page = Page.Settings }, ::goHome)
+                        Page.Drawer -> Drawer(apps, { if (it.pkg == MAPS) openMaps() else open(it) }, { page = Page.Settings }, ::goHome)
                         is Page.Pick -> Picker(p.slot.name ?: getString(p.slot.nameRes), apps, { prefs.setSlot(p.slot.id, it?.component); slotVersion++; goHome() }, ::goHome)
                         Page.Settings -> SettingsSheet(
                             accent, prefs.language, prefs.hideBar, prefs.keepRoute, drive.ready, media.hasAccess, isHome, opensItself,

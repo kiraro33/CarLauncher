@@ -1,0 +1,192 @@
+package app.carlauncher
+
+import android.content.res.Resources
+import android.graphics.BitmapFactory
+import android.location.Location
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
+import kotlin.math.ceil
+import kotlin.math.exp
+import kotlin.math.roundToInt
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+// The car is a set of pictures of one 3D model, all from the same camera, rendered by design/3d. Units below are their pixels.
+private const val WIDTH = 900
+private const val HEIGHT = 600
+
+/** One picture, or several of the same place under each other, and where in the scene it goes. */
+internal class Art(val id: Int, val x: Int, val y: Int, right: Int, bottom: Int) {
+    val size = IntSize(right - x, bottom - y)
+}
+
+/** The names are those of the car service. Left and right are the driver's. */
+enum class Door(val key: String) { FL("frontLeft"), FR("frontRight"), RL("rearLeft"), RR("rearRight"), TRUNK("trunk"), HOOD("hood") }
+
+/** Pictures of each door on its way, and as many cut-outs beside them: what of the closed car has to go. The tailgate is electric and slow. */
+private val Door.steps get() = if (this == Door.TRUNK) 36 else 10
+private val Door.millis get() = if (this == Door.TRUNK) 3000 else 600
+
+/** Wheel pictures cover the angle from one spoke to the next; after them comes the blur of a fast wheel. */
+private const val WHEEL_STEPS = 12
+private const val SPOKE = 72f
+private const val SIGNAL_STEPS = 8
+
+/** The front wheels have a row of pictures for every 4 degrees of steering: these on the way to the next spoke, the blur, and the cut-out. */
+private const val FRONT_STEPS = 8
+private const val STRAIGHT = 8
+
+/** Which row of pictures shows wheels turned by [degrees], positive to the left. */
+internal fun steerRow(degrees: Float) = (STRAIGHT + (degrees / 4).roundToInt()).coerceIn(0, 2 * STRAIGHT)
+
+/** A point on the road: [back] metres behind the right front wheel, [left] metres to the car's left of it. From the camera of design/3d. */
+internal fun ground(back: Float, left: Float): Offset {
+    val d = 1 + .11479f * back + .06825f * left
+    return Offset((435.39f - 91.768f * back + 265.406f * left) / d, (581.27f + 8.6403f * back + 5.1374f * left) / d)
+}
+
+/** How fast the wheel is drawn turning, in radians a second. Its real speed would look like standing still or going backwards on a screen. */
+internal fun wheelTurn(metersPerSecond: Float) = 15 * (1 - exp(-metersPerSecond / .345f / 15))
+
+/**
+ * How many LEDs of a front turn signal are lit, 0 to 8, at [phase] of a blink (0 to 1). They come on one after the other,
+ * outwards from the grille, stay lit for a moment and go dark together.
+ */
+internal fun sweep(phase: Float) = if (phase > .66f) 0 else ceil(phase / .44f * SIGNAL_STEPS).toInt().coerceIn(1, SIGNAL_STEPS)
+
+private val WHITE = Color(0xFFF4F8FF)
+
+/** Marks on the road surface: how far along a 12 m stretch, and how far to the left of the right wheels. */
+private val MARKS = listOf(.4f to -.5f, 1.9f to 2.0f, 2.7f to -.75f, 3.8f to .5f, 5.1f to -.35f, 6.3f to 1.9f, 7.2f to -.6f, 8.4f to 1.1f, 9.3f to -.25f, 10.6f to -.7f, 11.3f to 2.2f)
+
+private fun Resources.picture(art: Art): ImageBitmap =
+    BitmapFactory.decodeResource(this, art.id, BitmapFactory.Options().apply { inScaled = false }).asImageBitmap()
+
+/** The car, with its lamps and doors as in the real one, and wheels and road moving at the speed the GPS reports. */
+@Composable
+fun CarScene(accent: Accent, lamps: Lamps?, doors: Set<Door>, steer: Float, location: Location?, modifier: Modifier) {
+    val res = LocalResources.current
+    var art by remember { mutableStateOf(emptyMap<Art, ImageBitmap>()) }
+    LaunchedEffect(Unit) { art = withContext(Dispatchers.IO) { ALWAYS.associateWith(res::picture) } }
+
+    var speed by remember { mutableFloatStateOf(0f) } // metres a second, following the GPS smoothly
+    var road by remember { mutableFloatStateOf(0f) } // metres driven, modulo the pattern
+    var angle by remember { mutableFloatStateOf(0f) }
+    var blink by remember { mutableFloatStateOf(0f) } // 0 to 1 through each blink of the turn signals
+
+    val now by rememberUpdatedState(location)
+    val backwards by rememberUpdatedState(lamps?.reverse == true)
+    fun target() = now?.let { l -> if ((speedKmh(l.speed, l.hasSpeed(), ageMs(l)) ?: 0) > 0) l.speed else 0f } ?: 0f
+    val blinking = lamps != null && (lamps.left || lamps.right)
+    LaunchedEffect(target() > 0, blinking) {
+        var last = 0L
+        while (target() > 0 || blinking || speed > .05f) withFrameNanos { t ->
+            if (t - last < 28_000_000) return@withFrameNanos // 30 pictures a second are enough, and keep the unit cool
+            val dt = if (last == 0L) 0f else ((t - last) / 1e9f).coerceAtMost(.1f)
+            last = t
+            speed += (target() - speed) * (dt * 2.5f).coerceAtMost(1f)
+            val way = if (backwards) -1 else 1
+            road = (road + way * speed * dt).mod(60f)
+            angle = (angle + way * Math.toDegrees(wheelTurn(speed).toDouble()).toFloat() * dt).mod(SPOKE)
+            blink = t / 1_000_000 % 720 / 720f
+        }
+        speed = 0f
+    }
+
+    // the door pictures are big, so only those of open doors are in memory
+    val swings = Door.entries.associateWith { door ->
+        var pictures by remember { mutableStateOf<List<ImageBitmap>?>(null) }
+        val moved by animateFloatAsState(if (door in doors && pictures != null) 1f else 0f, tween(door.millis), label = door.key)
+        val needed = door in doors || moved > 0
+        LaunchedEffect(needed) { pictures = if (needed) withContext(Dispatchers.IO) { DOOR_ART.getValue(door).map(res::picture) } else null }
+        val step = ceil(moved * door.steps).toInt()
+        pictures?.takeIf { step > 0 }?.let { step to it }
+    }
+
+    val turned by animateFloatAsState(steer, tween(180, easing = LinearEasing), label = "steer")
+
+    Canvas(modifier.size(WIDTH.dp, HEIGHT.dp)) {
+        withTransform({ scale(size.width / WIDTH, size.height / HEIGHT, Offset.Zero) }) {
+            if (speed > 0) drawRoad(road, (speed / 4).coerceAtMost(1f))
+            fun show(a: Art, step: Int = 0, column: Int = 0, alpha: Float = 1f, blend: BlendMode = BlendMode.SrcOver, tint: ColorFilter? = null) =
+                art[a]?.let { drawImage(it, IntOffset(column * a.size.width, step * a.size.height), a.size, IntOffset(a.x, a.y), a.size, alpha, colorFilter = tint, blendMode = blend) }
+
+            show(SHADOW)
+            val open = swings.values.any { it != null }
+            val row = steerRow(turned)
+            val apart = open || row != STRAIGHT // cutting a piece out must not cut the road behind it
+            if (apart) drawIntoCanvas { it.saveLayer(Rect(0f, 0f, WIDTH.toFloat(), HEIGHT.toFloat()), Paint()) }
+            show(BODY)
+            show(EDGES, blend = BlendMode.Plus, tint = ColorFilter.tint(accent.color, BlendMode.Modulate))
+            val blur = (speed / 14).coerceIn(0f, .85f)
+            show(REAR_WHEEL, (angle / SPOKE * WHEEL_STEPS).toInt().coerceAtMost(WHEEL_STEPS - 1))
+            if (blur > 0) show(REAR_WHEEL, WHEEL_STEPS, alpha = blur)
+            fun door(door: Door, picture: Int = 0) = swings[door]?.let { (step, pictures) ->
+                val a = DOOR_ART.getValue(door)[picture]
+                val from = IntOffset(0, (step - 1) * a.size.height)
+                val to = IntOffset(a.x, a.y)
+                drawImage(pictures[picture], from.copy(x = a.size.width), a.size, to, a.size, blendMode = BlendMode.DstOut)
+                drawImage(pictures[picture], from, a.size, to, a.size, blendMode = BlendMode.Plus)
+            }
+            door(Door.TRUNK); door(Door.RL); door(Door.FL)
+            // behind a wide open front door another part of the rear one shows
+            if (swings[Door.FR]?.first == Door.FR.steps) { door(Door.FR); door(Door.RR, 1) } else { door(Door.RR); door(Door.FR) }
+            // the right front wheel stands before its open door, so it comes after it
+            if (row != STRAIGHT) for ((wheel, cut) in listOf(LEFT_WHEEL to 1, FRONT_WHEEL to FRONT_STEPS + 1)) {
+                show(wheel, row, cut, blend = BlendMode.DstOut)
+                show(wheel, row, if (wheel === FRONT_WHEEL) (angle / SPOKE * FRONT_STEPS).toInt().coerceAtMost(FRONT_STEPS - 1) else 0, blend = BlendMode.Plus)
+            } else show(FRONT_WHEEL, row, (angle / SPOKE * FRONT_STEPS).toInt().coerceAtMost(FRONT_STEPS - 1))
+            if (blur > 0) show(FRONT_WHEEL, row, FRONT_STEPS, blur)
+            door(Door.HOOD)
+            if (apart) drawIntoCanvas { it.restore() }
+
+            if (lamps == null || lamps.on) {
+                val strength = if (lamps == null) .6f else 1f // a unit that does not tell gets them dimmed, as a picture of the car would
+                fun lamp(a: Art) = show(a, alpha = strength, blend = BlendMode.Plus)
+                if (lamps?.right != true) lamp(STRIP_R) // the strip is the turn signal too, and then not white
+                if (lamps?.left != true) lamp(STRIP_L)
+                lamp(LOW)
+                if (lamps != null) floorGlow(Offset(700f, 606f), 230f, WHITE, .14f)
+            }
+            val shown = sweep(blink)
+            if (lamps != null && shown > 0) {
+                if (lamps.right) { show(TURN_R, shown - 1, blend = BlendMode.Plus); if (swings[Door.FR] == null) show(MIRROR_R, blend = BlendMode.Plus) }
+                if (lamps.left) show(TURN_L, shown - 1, blend = BlendMode.Plus)
+            }
+        }
+    }
+}
+
+private fun DrawScope.drawRoad(driven: Float, strength: Float) = clipRect(-50f, 200f, 1000f, 648f) { // not under the button bar or the speed
+    fun mark(back: Float, length: Float, left: Float, width: Float, alpha: Float) {
+        if (back < -4 || back + length > 26) return
+        val corners = listOf(ground(back, left), ground(back + length, left), ground(back + length, left + width), ground(back, left + width))
+        val x = corners.sumOf { it.x.toDouble() }.toFloat() / 4
+        val fade = ((1000 - x) / 130).coerceIn(0f, 1f) * ((26 - back) / 10).coerceIn(0f, 1f)
+        drawPath(Path().apply { moveTo(corners[0].x, corners[0].y); corners.drop(1).forEach { lineTo(it.x, it.y) }; close() }, Color.White, alpha * fade * strength)
+    }
+    // driving forward, the road runs towards the back of the car
+    for (i in -2..5) mark(i * 5f + driven.mod(5f), 2.4f, -1.05f, .13f, .62f)
+    for (i in -2..5) mark(i * 5f + driven.mod(5f), 2.4f, 2.5f, .13f, .5f)
+    for (stretch in -1..2) for ((along, left) in MARKS) mark(stretch * 12f + (along + driven).mod(12f), .9f, left, .035f, .16f)
+}
+
+private fun DrawScope.floorGlow(at: Offset, r: Float, color: Color, strength: Float) = withTransform({ scale(1f, .18f, at) }) {
+    drawCircle(Brush.radialGradient(listOf(color.copy(alpha = strength), color.copy(alpha = strength * .35f), Color.Transparent), at, r), r, at, blendMode = BlendMode.Plus)
+}

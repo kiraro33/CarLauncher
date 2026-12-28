@@ -2,6 +2,7 @@ package app.carlauncher
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class LogicTest {
@@ -55,5 +56,44 @@ class LogicTest {
         assertEquals(R.string.wx_clear_night, weatherText(1, false))
         assertEquals(R.string.wx_rain, weatherText(61, true))
         assertEquals(R.string.wx_storm, weatherText(95, true))
+    }
+
+    @Test fun wheelsOfTheCarStandOnTheRoad() {
+        fun near(x: Int, y: Int, p: androidx.compose.ui.geometry.Offset) { assertEquals(x.toFloat(), p.x, 12f); assertEquals(y.toFloat(), p.y, 12f) }
+        fun foot(wheel: Art) = (wheel.x + wheel.size.width / 2) to (wheel.y + wheel.size.height)
+        foot(FRONT_WHEEL).let { (x, y) -> near(x, y, ground(0f, 0f)) }
+        foot(REAR_WHEEL).let { (x, y) -> near(x, y, ground(2.61f, 0f)) }
+    }
+
+    @Test fun wheelNeverSeemsToTurnBackwards() {
+        // five spokes, 30 pictures a second: more than half a spoke, 36 degrees, would look like the other way round
+        for (kmh in listOf(5, 30, 72, 120, 180)) assertTrue("$kmh km/h", Math.toDegrees(wheelTurn(kmh / 3.6f) / 30.0) in 0.1..36.0)
+    }
+
+    @Test fun turnSignalRunsOutwardsThenGoesDark() {
+        val steps = (0..100).map { sweep(it / 100f) }
+        val lit = steps.takeWhile { it > 0 }
+        assertEquals("never shrinks while it runs", lit.sorted(), lit)
+        assertEquals("eight LEDs", 8, lit.distinct().size)
+        assertEquals(8, lit.last())
+        assertTrue("dark for about a third", steps.drop(lit.size).all { it == 0 } && lit.size in 60..70)
+    }
+
+    @Test fun frontWheelsFollowTheSteeringWheel() {
+        assertEquals(0f, wheelAngle(0f), .01f)
+        assertEquals("a quarter turn to the right, as seen in the car", -6.4f, wheelAngle(90f / 540), .1f)
+        assertEquals("never beyond the pictures", 32f, wheelAngle(-1f), .01f)
+        assertEquals(0f, wheelAngle(Float.NaN), .01f)
+        assertEquals("straight on is the middle row", 8, steerRow(0f))
+        assertEquals("small corrections do not twitch", 8, steerRow(1.9f))
+        assertEquals(0 to 16, steerRow(-32f) to steerRow(32f))
+    }
+
+    @Test fun buttonKeepsItsSignOnlyForItsOwnJob() {
+        assertTrue(PHONE.fits(app("BT Phone", "a")))
+        assertTrue(CAMERA_360.fits(app("360 Camera", "a")))
+        assertTrue(!RADIO.fits(app("Spotify", "com.spotify.music")))
+        assertTrue(!PHONE.fits(app("YT Music", "a")))
+        assertTrue("an app button always takes the icon", !SPOTIFY.fits(app("Spotify Lite", "a")))
     }
 }

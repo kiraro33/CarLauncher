@@ -47,13 +47,10 @@ class HomeActions(
  * (speed, clock, 360 camera, radio, phone). The car is decoration and takes the middle.
  */
 @Composable
-fun Home(accent: Accent, drive: Drive, media: Media, status: Status, air: Air, trip: Trip?, barShown: Boolean, slots: Map<String, AppEntry?>, repicked: Set<String>, act: HomeActions) {
+fun Home(accent: Accent, drive: Drive, media: Media, status: Status, air: Air, trip: Trip?, lamps: Lamps?, doors: Set<Door>, steer: Float, barShown: Boolean, slots: Map<String, AppEntry?>, repicked: Set<String>, act: HomeActions) {
     val top = if (barShown) 8.dp else 44.dp // without the bar the cards need their own margin from the screen edge
     Box(Modifier.fillMaxSize()) {
-        Box(Modifier.align(Alignment.BottomStart).padding(start = 690.dp, bottom = 310.dp).width(860.dp).aspectRatio(1680f / 950f)) {
-            Image(painterResource(R.drawable.car_body), null, Modifier.fillMaxSize())
-            Image(painterResource(R.drawable.car_accent), null, Modifier.fillMaxSize(), colorFilter = ColorFilter.tint(accent.color))
-        }
+        CarScene(accent, lamps, doors, steer, drive.location, Modifier.align(Alignment.BottomStart).padding(start = 670.dp, bottom = 300.dp))
         Column(Modifier.padding(start = 48.dp, top = top, bottom = 260.dp).width(620.dp).fillMaxHeight(), Arrangement.spacedBy(24.dp)) {
             MapPanel(drive, accent, act.openMaps, Modifier.weight(1f))
             Music(media, accent, act)
@@ -68,10 +65,29 @@ fun Home(accent: Accent, drive: Drive, media: Media, status: Status, air: Air, t
     }
 }
 
-/** Dark studio: coloured haze behind the car and on the floor, and a shadow under it. */
-fun Modifier.studio(accent: Color) = drawBehind {
+/** The left half of the screen, beside the map: only what is needed on the way. The bar of the unit is up then, with its own clock. */
+@Composable
+fun HalfHome(accent: Accent, drive: Drive, media: Media, trip: Trip?, lamps: Lamps?, doors: Set<Door>, steer: Float, slots: Map<String, AppEntry?>, repicked: Set<String>, act: HomeActions) {
+    Box(Modifier.fillMaxSize()) {
+        CarScene(accent, lamps, doors, steer, drive.location, Modifier.align(Alignment.BottomCenter).padding(bottom = 413.dp))
+        Box(Modifier.padding(start = 48.dp, top = 8.dp)) { TripCard(trip, act, pressable = false) } // the history would be too small to read here
+        Speed(drive, act.allowLocation, Modifier.align(Alignment.TopEnd).padding(top = 24.dp, end = 48.dp))
+        Column(Modifier.align(Alignment.BottomCenter).padding(start = 48.dp, end = 48.dp, bottom = 44.dp), Arrangement.spacedBy(24.dp)) {
+            media.now?.let { MusicStrip(it, media, accent, act.openPlayer) }
+            Row(Modifier.height(192.dp), Arrangement.spacedBy(16.dp)) {
+                val (phone, radio, camera) = HALF_SLOTS
+                SlotTile(phone, Icons.Phone, slots, repicked, act)
+                SlotTile(radio, Icons.Radio, slots, repicked, act)
+                SlotTile(camera, Icons.Camera360, slots, repicked, act, Tile)
+            }
+        }
+    }
+}
+
+/** Dark studio: coloured haze behind the car and on the floor, and a shadow under it. [middle] and [up] say where the car stands. */
+fun Modifier.studio(accent: Color, middle: Int = 1120, up: Int = 0) = drawBehind {
     fun haze(fromBottom: Int, w: Int, h: Int, c: Color, solid: Float = 0f) {
-        val center = Offset(1120.dp.toPx(), size.height - fromBottom.dp.toPx())
+        val center = Offset(middle.dp.toPx(), size.height - (fromBottom + up).dp.toPx())
         val r = w.dp.toPx() / 2
         withTransform({ scale(1f, h / w.toFloat(), center) }) {
             drawCircle(Brush.radialGradient(0f to c, solid to c, 1f to Color.Transparent, center = center, radius = r), r, center)
@@ -134,8 +150,8 @@ private fun AirCard(nearest: Pair<Station, Double>?) {
 
 /** Tap for the history, hold to start counting anew. */
 @Composable
-private fun TripCard(trip: Trip?, act: HomeActions) {
-    val press = Modifier.tap(40, stringResource(R.string.history), act.newTrip, act.trips)
+private fun TripCard(trip: Trip?, act: HomeActions, pressable: Boolean = true) {
+    val press = if (pressable) Modifier.tap(40, stringResource(R.string.history), act.newTrip, act.trips) else Modifier
     if (trip == null) return InfoCard(Icons.Route, stringResource(R.string.trip), null, press) { Big("0.0"); Txt(stringResource(R.string.km), 34, Dim, Modifier.padding(start = 14.dp)) }
     val over = System.currentTimeMillis() - trip.end > TRIP_BREAK_MS
     val footer = "${durationText(trip.end - trip.start)} · ${stringResource(R.string.trip_average, trip.averageKmh.roundToInt())}"
@@ -177,6 +193,7 @@ private fun MapPanel(drive: Drive, accent: Accent, open: () -> Unit, modifier: M
 @Composable
 private fun Music(media: Media, accent: Accent, act: HomeActions) {
     val now = media.now
+    val playing = now?.playing == true
     val title = when { !media.hasAccess -> stringResource(R.string.music_access); now == null -> stringResource(R.string.music_none); else -> now.title ?: stringResource(R.string.music_playing) }
     val sub = when { !media.hasAccess -> stringResource(R.string.music_access_sub); now == null -> stringResource(R.string.music_none_sub); else -> now.artist }
     Column(Modifier.fillMaxWidth().card().padding(32.dp), Arrangement.spacedBy(24.dp)) {
@@ -184,21 +201,40 @@ private fun Music(media: Media, accent: Accent, act: HomeActions) {
             Modifier.fillMaxWidth().tap { if (media.hasAccess) act.openPlayer() else act.allowMusic() },
             Arrangement.spacedBy(28.dp), Alignment.CenterVertically,
         ) {
-            val art = Modifier.size(132.dp).clip(RoundedCornerShape(24.dp))
-            if (now?.art != null) Image(now.art, null, art, contentScale = ContentScale.Crop)
-            else Box(art.background(Brush.linearGradient(listOf(accent.color, Color(0xFF24262D)))), Alignment.Center) { Glyph(Icons.Note, null, 60, Color.White) }
+            Cover(now, accent, 132)
             Column(Modifier.weight(1f)) {
                 Txt(title, 44, bold = true)
                 Txt(sub, 34, Dim)
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            val playing = now?.playing == true
             Key(Icons.Previous, R.string.previous, Tile, Ink) { media.previous() }
             Key(if (playing) Icons.Pause else Icons.Play, if (playing) R.string.pause else R.string.play, accent.color, accent.on, 1.35f) { media.toggle() }
             Key(Icons.Next, R.string.next, Tile, Ink) { media.next() }
         }
     }
+}
+
+/** One line of it, only there while something plays or is paused. */
+@Composable
+private fun MusicStrip(now: NowPlaying, media: Media, accent: Accent, open: () -> Unit) =
+    Row(Modifier.fillMaxWidth().card().padding(20.dp), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) {
+        Row(Modifier.weight(3.4f).tap(onClick = open), Arrangement.spacedBy(24.dp), Alignment.CenterVertically) {
+            Cover(now, accent, 112)
+            Column(Modifier.weight(1f)) {
+                Txt(now.title ?: stringResource(R.string.music_playing), 36, bold = true)
+                Txt(now.artist, 28, Dim)
+            }
+        }
+        Key(if (now.playing) Icons.Pause else Icons.Play, if (now.playing) R.string.pause else R.string.play, accent.color, accent.on) { media.toggle() }
+        Key(Icons.Next, R.string.next, Tile, Ink) { media.next() }
+    }
+
+@Composable
+private fun Cover(now: NowPlaying?, accent: Accent, size: Int) {
+    val art = Modifier.size(size.dp).clip(RoundedCornerShape(24.dp))
+    if (now?.art != null) Image(now.art, null, art, contentScale = ContentScale.Crop)
+    else Box(art.background(Brush.linearGradient(listOf(accent.color, Color(0xFF24262D)))), Alignment.Center) { Glyph(Icons.Note, null, size * 5 / 11, Color.White) }
 }
 
 @Composable
@@ -207,16 +243,21 @@ private fun RowScope.Key(icon: ImageVector, label: Int, fill: Color, ink: Color,
         Glyph(icon, stringResource(label), 56, ink)
     }
 
+private val GLYPHS = mapOf("com.google.android.youtube" to Icons.YouTube, "com.spotify.music" to Icons.Spotify, "com.google.android.apps.youtube.music" to Icons.YouTubeMusic)
+
+@Composable
+private fun RowScope.SlotTile(s: Slot, glyph: ImageVector, slots: Map<String, AppEntry?>, repicked: Set<String>, act: HomeActions, fill: Color = CardFill) {
+    // a button the user pointed at another app takes that app's name and icon, in our own lines where we have them
+    val own = slots[s.id]?.takeIf { s.id in repicked }
+    val sign = when { own == null || s.fits(own) -> glyph; else -> GLYPHS[own.pkg] }
+    BarTile(own?.label ?: s.name ?: stringResource(s.nameRes), sign ?: glyph, own.takeIf { sign == null }, Modifier.weight(1f).fillMaxHeight(), fill, { act.changeSlot(s) }) { act.openSlot(s) }
+}
+
 @Composable
 private fun Bar(slots: Map<String, AppEntry?>, repicked: Set<String>, act: HomeActions, modifier: Modifier) {
     Row(modifier.fillMaxWidth().height(192.dp), Arrangement.spacedBy(16.dp)) {
         val cell = Modifier.weight(1f).fillMaxHeight()
-        @Composable fun slot(s: Slot, glyph: ImageVector, fill: Color = CardFill) {
-            // A button the user pointed at another app takes that app's name. An app button takes its icon too;
-            // phone, radio and camera keep their sign, whichever app does the job.
-            val own = slots[s.id]?.takeIf { s.id in repicked }
-            BarTile(own?.label ?: s.name ?: stringResource(s.nameRes), glyph, own.takeIf { s.name != null }, cell, fill, { act.changeSlot(s) }) { act.openSlot(s) }
-        }
+        @Composable fun slot(s: Slot, glyph: ImageVector, fill: Color = CardFill) = SlotTile(s, glyph, slots, repicked, act, fill)
         // holding it goes straight to Settings, also reachable if a system bar should cover the top of the screen
         BarTile(stringResource(R.string.all_apps), Icons.AllApps, null, cell, onLong = act.settings, onClick = act.allApps)
         slot(YOUTUBE, Icons.YouTube)

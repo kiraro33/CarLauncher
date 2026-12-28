@@ -20,6 +20,8 @@ keystore.properties
 trip-*.csv
 canbus-*.txt
 car-apps-*.zip
+car-settings-*.zip
+CAN_TX_RX_*.log
 from_car/
 
 # OS / Synology Drive

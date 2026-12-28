@@ -5,6 +5,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Bundle
 import android.provider.Settings
 import android.widget.Toast
 import androidx.compose.ui.graphics.ImageBitmap
@@ -29,7 +30,13 @@ val CAMERA_360 = Slot("avm", null, R.string.avm, emptyList(), listOf("avm", "360
 val PHONE = Slot("phone", null, R.string.phone, emptyList(), listOf("bt phone", "bluetooth phone", "bluetooth", "phone", "โทรศัพท์", "บลูทูธ"))
 val RADIO = Slot("radio", null, R.string.radio, emptyList(), listOf("radio", "fm radio", "fm", "วิทยุ"))
 val UNIT_SETTINGS = Slot("unit", null, R.string.unit_settings, emptyList(), listOf("car settings", "settings", "การตั้งค่า", "ตั้งค่า"))
-val SLOTS = listOf(SPOTIFY, YOUTUBE, PHONE_LINK, CAMERA_360, PHONE, RADIO, UNIT_SETTINGS)
+
+/** The buttons beside the map can be pointed at other apps without touching those of the home screen, and follow them until then. */
+val HALF_SLOTS = listOf(PHONE, RADIO, CAMERA_360).map { it.copy(id = "half_" + it.id) }
+val SLOTS = listOf(SPOTIFY, YOUTUBE, PHONE_LINK, CAMERA_360, PHONE, RADIO, UNIT_SETTINGS) + HALF_SLOTS
+
+/** Whether [app] does the job this button was made for, so that the button can keep its sign: any "Bluetooth" is a phone, Spotify is not a radio. */
+fun Slot.fits(app: AppEntry) = name == null && labels.any { app.label.lowercase().contains(it) }
 
 /** The user's pick wins, then package, then an exact name. No looser guess: "Phone Link" is not the phone. */
 fun resolve(slot: Slot, chosen: String?, apps: List<AppEntry>): AppEntry? {
@@ -71,9 +78,21 @@ fun Context.open(app: AppEntry) = tryStart(
 fun Context.openDialer() = tryStart(Intent(Intent.ACTION_DIAL))
 fun Context.openAndroidSettings() = tryStart(Intent(Settings.ACTION_SETTINGS))
 
+internal const val MAPS = "com.google.android.apps.maps"
+
+/** Split screen as Android had it up to 11. Asked by a class that came with 12, as head units report a newer version than they run. */
+private val canSplit by lazy { runCatching { Class.forName("android.window.SplashScreen") }.isFailure }
+
+/**
+ * Google Maps in the right half with [HalfActivity] beside it, or full screen where an app cannot ask for that. An app that already
+ * runs cannot be put into the first half, but once that is filled, Android moves everything else to the second.
+ */
 fun Context.openMaps() {
-    val maps = packageManager.getLaunchIntentForPackage("com.google.android.apps.maps")
+    val maps = packageManager.getLaunchIntentForPackage(MAPS)
     tryStart(maps ?: Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=")))
+    if (maps == null || !canSplit) return
+    val firstHalf = Bundle().apply { putInt("android.activity.windowingMode", 3) } // its setter is hidden from apps
+    startActivity(Intent(this, HalfActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK), firstHalf)
 }
 
 fun Context.tryStart(vararg options: Intent) {

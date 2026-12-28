@@ -4,11 +4,17 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.media.AudioManager
 import android.media.MediaMetadata
 import android.media.session.MediaController
 import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
 import android.service.notification.NotificationListenerService
 import android.view.KeyEvent
 import androidx.compose.runtime.getValue
@@ -16,6 +22,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.core.content.edit
+import androidx.core.graphics.scale
+import java.io.File
+import java.util.concurrent.Executors
 
 /** Empty on purpose: Android ties "who may read media sessions" to this service. It reads no notifications. */
 class MediaAccess : NotificationListenerService()
@@ -36,7 +46,32 @@ fun choosePlayer(players: List<Pair<Boolean, String?>>, current: Int = -1): Int 
     return if (playing >= 0) playing else if (current in players.indices) current else players.indexOfFirst { it.second != null }
 }
 
+/** The last song and its player, kept over the car being switched off: players are gone then, and so is what they told. */
+private class LastSong(context: Context) {
+    private val store = context.getSharedPreferences("music", Context.MODE_PRIVATE)
+    private val cover = File(context.filesDir, "cover.png")
+    private val writer = Executors.newSingleThreadExecutor()
+    var pkg = store.getString("pkg", null)
+        private set
+    var song = pkg?.let { NowPlaying(store.getString("title", null), store.getString("artist", null).orEmpty(), BitmapFactory.decodeFile(cover.path)?.asImageBitmap(), false) }
+        private set
+
+    fun keep(from: String, now: NowPlaying, art: Bitmap?) {
+        val same = from == pkg && now.title == song?.title && now.artist == song?.artist
+        if (same && (art == null || song?.art != null)) return // called at every change of the player, and the cover may come later than the title
+        pkg = from
+        song = now.copy(playing = false)
+        store.edit { putString("pkg", from); putString("title", now.title); putString("artist", now.artist) }
+        writer.execute {
+            runCatching { if (art == null) cover.delete() else cover.outputStream().use { art.scale(300, 300).compress(Bitmap.CompressFormat.PNG, 100, it) } }
+        }
+    }
+}
+
 class Media(private val context: Context) {
+    private companion object { var last: LastSong? = null }
+    private val last = Companion.last ?: LastSong(context.applicationContext).also { Companion.last = it }
+    private val main = Handler(Looper.getMainLooper())
     private val component = ComponentName(context, MediaAccess::class.java)
     private val sessions = context.getSystemService(MediaSessionManager::class.java)
     private var controller: MediaController? = null
@@ -94,13 +129,37 @@ class Media(private val context: Context) {
         val c = watched.getOrNull(chosen)
         controller = c
         val m = metadata.getOrNull(chosen)
-        now = if (c == null) null else NowPlaying(
-            title = m?.songTitle ?: appName(c.packageName),
-            artist = (m?.getString(MediaMetadata.METADATA_KEY_ARTIST) ?: m?.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST)).orEmpty(),
-            art = (m?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART) ?: m?.getBitmap(MediaMetadata.METADATA_KEY_ART)
-                ?: m?.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON))?.asImageBitmap(),
-            playing = c.isPlaying,
-        )
+        val art = m?.run { getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART) ?: getBitmap(MediaMetadata.METADATA_KEY_ART) ?: getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON) }
+        now = when {
+            c == null -> last.song
+            m?.songTitle == null && c.packageName == last.pkg -> last.song?.copy(playing = c.isPlaying) // just started, and does not say yet
+            else -> NowPlaying(
+                title = m?.songTitle ?: appName(c.packageName),
+                artist = (m?.getString(MediaMetadata.METADATA_KEY_ARTIST) ?: m?.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST)).orEmpty(),
+                art = art?.asImageBitmap(),
+                playing = c.isPlaying,
+            ).also { if (m?.songTitle != null) last.keep(c.packageName, it, art) }
+        }
+    }
+
+    /** Wakes the player of the last song with the play key, as a headset would, and opens it if that does not help. */
+    private fun resume() {
+        val pkg = last.pkg ?: return key(KeyEvent.KEYCODE_MEDIA_PLAY)
+        val pm = context.packageManager
+        val receiver = pm.queryBroadcastReceivers(Intent(Intent.ACTION_MEDIA_BUTTON).setPackage(pkg), 0).firstOrNull()?.activityInfo
+        if (receiver != null) for (action in listOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP)) {
+            val t = SystemClock.uptimeMillis()
+            context.sendBroadcast(
+                Intent(Intent.ACTION_MEDIA_BUTTON).setComponent(ComponentName(pkg, receiver.name)).putExtra(Intent.EXTRA_KEY_EVENT, KeyEvent(t, t, action, KeyEvent.KEYCODE_MEDIA_PLAY, 0))
+                    .addFlags(Intent.FLAG_INCLUDE_STOPPED_PACKAGES or Intent.FLAG_RECEIVER_FOREGROUND), // the unit stops all apps when the car is switched off
+            )
+        }
+        main.removeCallbacksAndMessages(null)
+        main.postDelayed({
+            val c = controller
+            if (c == null) pm.getLaunchIntentForPackage(pkg)?.let { context.startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+            else if (!c.isPlaying) c.transportControls.play()
+        }, if (receiver == null) 0 else 4_000)
     }
 
     private val MediaMetadata.songTitle: String?
@@ -113,12 +172,12 @@ class Media(private val context: Context) {
         get() = playbackState?.state.let { it == PlaybackState.STATE_PLAYING || it == PlaybackState.STATE_BUFFERING }
 
     fun toggle() = controller?.transportControls?.let { if (now?.playing == true) it.pause() else it.play() }
-        ?: key(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
+        ?: if (hasAccess) resume() else key(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
 
     fun next() = controller?.transportControls?.skipToNext() ?: key(KeyEvent.KEYCODE_MEDIA_NEXT)
     fun previous() = controller?.transportControls?.skipToPrevious() ?: key(KeyEvent.KEYCODE_MEDIA_PREVIOUS)
 
-    val playerPackage get() = controller?.packageName
+    val playerPackage get() = controller?.packageName ?: last.pkg
 
     /** Opens the screen the player itself names. False if it names none. */
     fun openPlayer(): Boolean = try {

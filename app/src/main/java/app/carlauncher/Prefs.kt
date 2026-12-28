@@ -61,7 +61,7 @@ class Prefs(context: Context) {
         set(v) = sp.edit(commit = true) { putString("lang", v) } // the activity restarts right after
 
     /** Component chosen for a dock button, or null for the built-in guess. */
-    fun slot(id: String): String? = sp.getString("slot_$id", null)
+    fun slot(id: String): String? = sp.getString("slot_$id", null) ?: if (id.startsWith("half_")) slot(id.removePrefix("half_")) else null
     fun setSlot(id: String, component: String?) = sp.edit { putString("slot_$id", component) }
 
     var askedLocation: Boolean

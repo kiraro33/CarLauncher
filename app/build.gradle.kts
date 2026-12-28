@@ -14,8 +14,8 @@ android {
         minSdk = 28 // head units often report a newer Android than they run
         targetSdk = 33
         // raise both for every APK that goes to the car: Settings shows the number
-        versionCode = 14
-        versionName = "0.7.7"
+        versionCode = 26
+        versionName = "0.9"
         // x86_64 is only for the emulator, kept in so the tested APK is the shipped one
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
     }

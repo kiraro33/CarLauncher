@@ -37,6 +37,7 @@
     <string name="stop_home">กลับไปใช้หน้าโฮมเดิม</string>
     <string name="unit_settings">ตั้งค่าเครื่อง</string>
     <string name="credits">แผนที่ © OpenStreetMap, OpenMapTiles, OpenFreeMap · อากาศ Open-Meteo.com · ฝุ่น Air4Thai กรมควบคุมมลพิษ</string>
+    <string name="credits_car">ภาพรถเรนเดอร์จากโมเดล 3D Honda Vezel e:HEV RS (HR-V) โดย Asadawut.Kaewma บน Sketchfab · CC BY 4.0 · มีการดัดแปลง</string>
     <string name="wx_clear">แดดจัด</string>
     <string name="wx_clear_night">ฟ้าโปร่ง</string>
     <string name="wx_cloudy">มีเมฆ</string>

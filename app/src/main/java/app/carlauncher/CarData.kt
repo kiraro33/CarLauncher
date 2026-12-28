@@ -4,15 +4,35 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.ServiceConnection
+import android.os.Bundle
+import android.os.Handler
+import android.os.HandlerThread
 import android.os.IBinder
+import android.os.Looper
 import android.os.Parcel
 import android.os.SystemClock
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 
 private const val PACKAGE = "com.spd.carinfo"
 private const val GET_INT = 9 // the calls that change something in the car have other numbers, and none is ever made here
+private const val GET_FLOAT = 10
+private const val GET_BUNDLE = 12
 private const val REVERSE = 140011
+private const val DOORS = 50001
+private const val TURN = 140058 // 0 off, 1 left, 2 right, 3 both
+private const val LIGHTS = 140059
+private const val STEERING = 140057 // degrees of the steering wheel divided by 540, positive to the right
 
-/** Asks the car service of SPD head units one thing: is the car in reverse? Then the camera must not be covered. */
+/** What the car says about its lamps and gear. Its CAN box sends nothing about high beam, fog lamps or brake: a raw log showed none. */
+data class Lamps(val on: Boolean, val left: Boolean, val right: Boolean, val reverse: Boolean)
+
+/** How far the front wheels are turned, in degrees, to the left when positive. An HR-V turns its steering wheel about 14 times as far. */
+internal fun wheelAngle(steering: Float) = if (steering.isNaN()) 0f else (-steering * 540 / 14).coerceIn(-32f, 32f)
+
+/** Asks the car service of SPD head units about the car. Reading only. */
 class CarData(private val context: Context) {
     @Volatile private var service: IBinder? = null
     @Volatile private var bound = false
@@ -39,20 +59,84 @@ class CarData(private val context: Context) {
     }
 
     /** False also when the service does not say, or when this is another kind of head unit. */
-    fun reversing(): Boolean {
-        val binder = service ?: return false
+    fun reversing() = (getInt(REVERSE) ?: 0) != 0
+
+    fun lamps(): Lamps? {
+        val turn = getInt(TURN) ?: return null
+        return Lamps(on = getInt(LIGHTS) == 1, left = turn == 1 || turn == 3, right = turn == 2 || turn == 3, reverse = reversing())
+    }
+
+    fun doors(): Set<Door> {
+        val state = call(GET_BUNDLE, DOORS) { if (it.readInt() != 0) Bundle.CREATOR.createFromParcel(it) else null } ?: return emptySet()
+        return Door.entries.filter { state.getInt(it.key) != 0 }.toSet()
+    }
+
+    fun steering(): Float = call(GET_FLOAT, STEERING) { it.readFloat() } ?: 0f
+
+    private fun getInt(what: Int) = call(GET_INT, what) { it.readInt() }
+
+    private fun <T> call(code: Int, what: Int, read: (Parcel) -> T?): T? {
+        if (code != GET_INT && code != GET_FLOAT && code != GET_BUNDLE) return null
+        val binder = service ?: return null
         val data = Parcel.obtain()
         val reply = Parcel.obtain()
         return try {
             data.writeInterfaceToken("$PACKAGE.ICarInfoAidlInterface")
-            data.writeInt(REVERSE)
+            data.writeInt(what)
             data.writeInt(0)
-            binder.transact(GET_INT, data, reply, 0) && reply.run { readException(); readInt() != 0 }
+            if (!binder.transact(code, data, reply, 0)) return null
+            reply.readException()
+            if (reply.dataAvail() > 0) read(reply) else null // empty when the value is of another kind
         } catch (_: Exception) { // the service went away
-            false
+            null
         } finally {
             data.recycle()
             reply.recycle()
         }
+    }
+}
+
+/** Lamps, doors and steering for the picture of the car, looked up a few times a second while our screen is on. No lamps when the unit does not tell. */
+class CarLive(context: Context) {
+    private val car = CarData(context)
+    private val handler by lazy { Handler(HandlerThread("carlive").apply { start() }.looper) }
+    private val main = Handler(Looper.getMainLooper())
+    private var leftAt = 0L
+    private var rightAt = 0L
+
+    var lamps by mutableStateOf<Lamps?>(null)
+        private set
+    var doors by mutableStateOf(emptySet<Door>())
+        private set
+    var steer by mutableFloatStateOf(0f)
+        private set
+    private var round = 0
+
+    private val look = object : Runnable {
+        override fun run() {
+            handler.postDelayed(this, 125)
+            val wheels = wheelAngle(car.steering())
+            main.post { steer = wheels }
+            if (round++ % 2 != 0) return // the steering wheel moves faster than anything else
+            val now = SystemClock.elapsedRealtime()
+            val seen = car.lamps()
+            if (seen?.left == true) leftAt = now
+            if (seen?.right == true) rightAt = now
+            // the car may report each blink; we blink by ourselves, so bridge the dark halves
+            val steady = seen?.copy(left = leftAt > 0 && now - leftAt < 900, right = rightAt > 0 && now - rightAt < 900)
+            val open = car.doors()
+            main.post { lamps = steady; doors = open }
+        }
+    }
+
+    fun start() {
+        car.connect()
+        handler.removeCallbacks(look)
+        handler.post(look)
+    }
+
+    fun stop() {
+        handler.removeCallbacks(look)
+        car.disconnect()
     }
 }

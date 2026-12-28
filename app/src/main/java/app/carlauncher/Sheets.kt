@@ -48,7 +48,7 @@ fun Picker(slotName: String, apps: List<AppEntry>, onPick: (AppEntry?) -> Unit, 
 
 @Composable
 private fun AppGrid(apps: List<AppEntry>, onClick: (AppEntry) -> Unit) =
-    LazyVerticalGrid(GridCells.Fixed(7), contentPadding = PaddingValues(bottom = 48.dp), verticalArrangement = Arrangement.spacedBy(28.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+    LazyVerticalGrid(GridCells.Adaptive(240.dp), contentPadding = PaddingValues(bottom = 48.dp), verticalArrangement = Arrangement.spacedBy(28.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         items(apps, key = { it.component }) { app -> AppTile(app) { onClick(app) } }
     }
 
@@ -97,7 +97,10 @@ fun SettingsSheet(accent: Accent, language: String, hideBar: Boolean, keepRoute:
             Line(R.string.home_screen) { Pill(stringResource(if (isHome) R.string.stop_home else R.string.use_as_home)) { act.setHome(!isHome) } }
             if (isHome) Line(R.string.auto_home) { Permission(opensItself, accent, act.openItself) }
             Line(R.string.unit_settings) { Pill(stringResource(R.string.unit_settings), onClick = act.unitSettings) }
-            Txt(stringResource(R.string.credits) + " · v" + BuildConfig.VERSION_NAME, 24, Dim, Modifier.padding(vertical = 20.dp))
+            Column(Modifier.padding(vertical = 20.dp), Arrangement.spacedBy(8.dp)) {
+                Txt(stringResource(R.string.credits_car), 24, Dim)
+                Txt(stringResource(R.string.credits) + " · v" + BuildConfig.VERSION_NAME, 24, Dim)
+            }
         }
     }
 

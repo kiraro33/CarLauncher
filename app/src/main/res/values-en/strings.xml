@@ -37,6 +37,7 @@
     <string name="stop_home">Go back to the old home screen</string>
     <string name="unit_settings">Head unit settings</string>
     <string name="credits">Map © OpenStreetMap, OpenMapTiles, OpenFreeMap · Weather Open-Meteo.com · PM2.5 Air4Thai (PCD)</string>
+    <string name="credits_car">Car pictures rendered from the 3D model Honda Vezel e:HEV RS (HR-V) by Asadawut.Kaewma on Sketchfab · CC BY 4.0 · modified</string>
     <string name="wx_clear">Sunny</string>
     <string name="wx_clear_night">Clear</string>
     <string name="wx_cloudy">Cloudy</string>
