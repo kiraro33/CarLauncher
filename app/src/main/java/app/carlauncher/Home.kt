@@ -1,5 +1,7 @@
 package app.carlauncher
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -10,6 +12,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -23,10 +26,11 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Date
-import kotlin.math.roundToInt
+import java.util.Locale
 
 class HomeActions(
     val allowLocation: () -> Unit,
@@ -47,7 +51,7 @@ class HomeActions(
  * (speed, clock, 360 camera, radio, phone). The car is decoration and takes the middle.
  */
 @Composable
-fun Home(accent: Accent, drive: Drive, media: Media, status: Status, air: Air, trip: Trip?, lamps: Lamps?, doors: Set<Door>, steer: Float, prefs: Prefs, barShown: Boolean, slots: Map<String, Button>, act: HomeActions) {
+fun Home(accent: Accent, drive: Drive, media: Media, status: Status, air: Air, trip: Trip?, lamps: Lamps?, doors: Set<Door>, steer: Float, fuel: Fuel?, prefs: Prefs, barShown: Boolean, slots: Map<String, Button>, act: HomeActions) {
     val top = if (barShown) 8.dp else 44.dp // without the bar the cards need their own margin from the screen edge
     Box(Modifier.fillMaxSize()) {
         CarScene(accent, lamps, doors, steer, drive.location.takeIf { prefs.motion.on }, prefs.paint, Modifier.align(Alignment.BottomStart).padding(start = 670.dp, bottom = 300.dp))
@@ -60,7 +64,11 @@ fun Home(accent: Accent, drive: Drive, media: Media, status: Status, air: Air, t
             if (prefs.trip.on) TripCard(trip, act)
         }
         Clock(drive.weather, status, barShown, Modifier.align(Alignment.TopEnd).padding(top = top, end = 64.dp))
-        Speed(drive, act.allowLocation, Modifier.align(Alignment.BottomEnd).padding(end = 64.dp, bottom = 292.dp))
+        val shown = fuel.takeIf { prefs.fuel.on }
+        Column(Modifier.align(Alignment.BottomEnd).padding(end = 64.dp, bottom = if (shown == null) 292.dp else 284.dp), horizontalAlignment = Alignment.End) {
+            Speed(drive, act.allowLocation, Modifier)
+            if (shown != null) FuelUse(shown, accent)
+        }
         Bar(slots, act, Modifier.align(Alignment.BottomCenter).padding(start = 48.dp, end = 48.dp, bottom = 44.dp))
     }
 }
@@ -172,6 +180,26 @@ private fun Speed(drive: Drive, allow: () -> Unit, modifier: Modifier) {
             kmh == null -> Txt(stringResource(R.string.gps_wait), 32, Dim)
             else -> Txt(stringResource(R.string.kmh), 40, Dim)
         }
+    }
+}
+
+/** The line says how it is right now, longer is better, and the number what it was on average. */
+@Composable
+private fun FuelUse(fuel: Fuel, accent: Accent) {
+    Spacer(Modifier.height(26.dp))
+    if (fuel.now != null) {
+        val now by animateFloatAsState(fuel.now, tween(900), label = "fuel")
+        Canvas(Modifier.size(300.dp, 8.dp)) {
+            fun line(length: Float, color: Color) = drawRoundRect(color, size = size.copy(width = length), cornerRadius = CornerRadius(size.height / 2))
+            line(size.width, Color(0xFF2C2F37))
+            if (now > 0) line((size.width * now).coerceAtLeast(size.height), accent.color)
+        }
+        Spacer(Modifier.height(14.dp))
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Glyph(Icons.Fuel, stringResource(R.string.set_fuel), 38, Dim)
+        Txt(String.format(Locale.ROOT, "%.1f", fuel.average), 40, bold = true)
+        Txt(stringResource(R.string.km_per_litre), 32, Dim)
     }
 }
 

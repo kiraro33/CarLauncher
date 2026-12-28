@@ -137,6 +137,19 @@ class LogicTest {
         assertEquals(listOf(7, 7, 7, 255), got.subList(12, 16))
     }
 
+    @Test fun fuelUseIsReadInTheUnitOfTheCar() {
+        assertEquals(22f, kmPerLitre(22f, 1)!!, .01f)
+        assertEquals(20f, kmPerLitre(5f, 2)!!, .01f)
+        assertEquals(21.3f, kmPerLitre(50f, 0)!!, .1f)
+        assertNull("nothing told yet", kmPerLitre(0f, 1))
+        assertNull(kmPerLitre(-1f, 1))
+        assertNull(kmPerLitre(Float.NaN, 1))
+        assertEquals(1f, fuelBar(21f, 1)!!, 0f)
+        assertEquals(0f, fuelBar(0f, 1)!!, 0f)
+        assertNull("outside the bar", fuelBar(255f, 1))
+        assertNull("a long bar would mean thirsty", fuelBar(10f, 2))
+    }
+
     @Test fun newerVersionIsFoundNumberByNumber() {
         assertTrue(isNewer("1.0", "0.9.3"))
         assertTrue(isNewer("1.10", "1.9"))

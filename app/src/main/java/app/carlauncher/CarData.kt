@@ -26,10 +26,30 @@ private const val TURN = 140058 // 0 off, 1 left, 2 right, 3 both
 internal const val TURN_LEFT = 1
 internal const val TURN_RIGHT = 2
 private const val LIGHTS = 140059
+private const val FUEL_NOW = 100002
+private const val FUEL_AVERAGE = 100003
 private const val STEERING = 140057 // degrees of the steering wheel divided by 540, positive to the right
 
 /** What the car says about its lamps and gear. Its CAN box sends nothing about high beam, fog lamps or brake: a raw log showed none. */
 data class Lamps(val on: Boolean, val left: Boolean, val right: Boolean, val reverse: Boolean)
+
+/** [average] in km/l. [now] is how far the car's own bar for this moment is filled, from 0 to 1: it tells no number for that. Null when it tells neither. */
+data class Fuel(val average: Float, val now: Float?)
+
+private const val PER_LITRE = 1 // the unit of a car set to km/l
+private const val BAR_STEPS = 21f
+
+/** From the unit the car is set to: 0 is mpg (US), 1 km/l, 2 l/100 km. Zero stands for "not known yet". */
+internal fun kmPerLitre(value: Float, unit: Int): Float? = when {
+    !(value > 0) -> null
+    unit == 0 -> value * .42514f
+    unit == PER_LITRE -> value
+    unit == 2 -> 100 / value
+    else -> null
+}
+
+/** In l/100 km a long bar would mean the opposite, so then there is none. */
+internal fun fuelBar(value: Float, unit: Int): Float? = if (unit == PER_LITRE && value in 0f..BAR_STEPS) value / BAR_STEPS else null
 
 /** How far the front wheels are turned, in degrees, to the left when positive. An HR-V turns its steering wheel about 14 times as far. */
 internal fun wheelAngle(steering: Float) = if (steering.isNaN()) 0f else (-steering * 540 / 14).coerceIn(-32f, 32f)
@@ -75,6 +95,12 @@ class CarData(private val context: Context) {
         return Door.entries.filter { state.getInt(it.key) != 0 }.toSet()
     }
 
+    fun fuel(): Fuel? {
+        fun ask(what: Int) = call(GET_BUNDLE, what) { if (it.readInt() != 0) Bundle.CREATOR.createFromParcel(it) else null }
+        val average = ask(FUEL_AVERAGE)?.let { kmPerLitre(it.getFloat("value"), it.getInt("unit", -1)) } ?: return null
+        return Fuel(average, ask(FUEL_NOW)?.let { fuelBar(it.getFloat("value", -1f), it.getInt("unit", -1)) })
+    }
+
     fun steering(): Float = call(GET_FLOAT, STEERING) { it.readFloat() } ?: 0f
 
     private fun getInt(what: Int) = call(GET_INT, what) { it.readInt() }
@@ -100,7 +126,7 @@ class CarData(private val context: Context) {
     }
 }
 
-/** Lamps, doors and steering for the picture of the car, looked up a few times a second while our screen is on. No lamps when the unit does not tell. */
+/** Lamps, doors, steering and fuel use of the car, looked up a few times a second while our screen is on. No lamps when the unit does not tell. */
 class CarLive(context: Context) {
     private val car = CarData(context)
     private val handler by lazy { Handler(HandlerThread("carlive").apply { start() }.looper) }
@@ -114,6 +140,8 @@ class CarLive(context: Context) {
         private set
     var steer by mutableFloatStateOf(0f)
         private set
+    var fuel by mutableStateOf<Fuel?>(null)
+        private set
     private var round = 0
 
     private val look = object : Runnable {
@@ -122,6 +150,7 @@ class CarLive(context: Context) {
             val wheels = wheelAngle(car.steering())
             main.post { steer = wheels }
             if (round++ % 2 != 0) return // the steering wheel moves faster than anything else
+            if (round % 8 == 1) car.fuel()?.let { main.post { fuel = it } } // the last one stays while the service is away
             val now = SystemClock.elapsedRealtime()
             val seen = car.lamps()
             if (seen?.left == true) leftAt = now

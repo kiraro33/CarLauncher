@@ -113,4 +113,6 @@
     <string name="update_failed">ไม่สำเร็จ ลองใหม่</string>
     <string name="update_get">อัปเดตเป็น %1$s</string>
     <string name="update_install">ติดตั้ง %1$s</string>
+    <string name="set_fuel">อัตราสิ้นเปลืองน้ำมัน</string>
+    <string name="km_per_litre">กม./ล.</string>
 </resources>

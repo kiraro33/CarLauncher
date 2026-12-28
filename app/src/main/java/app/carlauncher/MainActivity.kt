@@ -247,7 +247,7 @@ open class MainActivity : ComponentActivity() {
                 if (half) Box(Modifier.fillMaxSize().safeDrawingPadding().studio(accent.color, middle = 496, up = 113, glow = prefs.glow)) {
                     HalfHome(accent, drive, media, model.trips.current, live.lamps, live.doors, live.steer, prefs, slots, act)
                 } else Box(Modifier.fillMaxSize().safeDrawingPadding().studio(accent.color, glow = prefs.glow)) {
-                    Home(accent, drive, media, model.status, model.air, model.trips.current, live.lamps, live.doors, live.steer, prefs, barShown, slots, act)
+                    Home(accent, drive, media, model.status, model.air, model.trips.current, live.lamps, live.doors, live.steer, live.fuel, prefs, barShown, slots, act)
                 }
             }
             CompositionLocalProvider(LocalDensity provides Density(if (half) constraints.maxWidth / 1200f else scale, 1f)) {

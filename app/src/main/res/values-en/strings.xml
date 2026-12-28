@@ -113,4 +113,6 @@
     <string name="update_failed">Failed, try again</string>
     <string name="update_get">Update to %1$s</string>
     <string name="update_install">Install %1$s</string>
+    <string name="set_fuel">Fuel use</string>
+    <string name="km_per_litre">km/l</string>
 </resources>

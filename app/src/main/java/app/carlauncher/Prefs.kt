@@ -67,6 +67,7 @@ class Prefs(context: Context) {
 
     val air = Flag(sp, "show_air")
     val trip = Flag(sp, "show_trip")
+    val fuel = Flag(sp, "show_fuel")
     val motion = Flag(sp, "motion")
     val split = Flag(sp, "split")
 

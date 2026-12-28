@@ -70,6 +70,7 @@ fun SettingsSheet(section: Section, prefs: Prefs, slots: Map<String, Button>, li
                     Toggle(R.string.top_bar, !prefs.hideBar, accent) { prefs.chooseHideBar(!it) }
                     Toggle(R.string.air, prefs.air, accent)
                     Toggle(R.string.set_trip, prefs.trip, accent)
+                    if (live.fuel != null) Toggle(R.string.set_fuel, prefs.fuel, accent)
                     Toggle(R.string.set_motion, prefs.motion, accent)
                 }
                 Section.SYSTEM -> Group {
