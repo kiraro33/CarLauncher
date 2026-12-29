@@ -188,10 +188,20 @@ class LogicTest {
         assertNull("nothing told yet", kmPerLitre(0f, 1))
         assertNull(kmPerLitre(-1f, 1))
         assertNull(kmPerLitre(Float.NaN, 1))
-        assertEquals(1f, fuelBar(21f, 1)!!, 0f)
-        assertEquals(0f, fuelBar(0f, 1)!!, 0f)
-        assertNull("outside the bar", fuelBar(255f, 1))
-        assertNull("a long bar would mean thirsty", fuelBar(10f, 2))
+        assertEquals(.2f, fuelBar(10f, 1, false)!!, 0f)
+        assertEquals(0f, fuelBar(0f, 1, false)!!, 0f)
+        assertEquals("no engine, whatever the value says", 1f, fuelBar(10f, 1, true)!!, 0f)
+        assertNull("outside the bar", fuelBar(255f, 1, false))
+        assertNull("a long bar would mean thirsty", fuelBar(10f, 2, true))
+    }
+
+    @Test fun engineOffIsReadFromTheEnergyFlow() {
+        fun moves(vararg ways: String) = onBattery { if (it in ways) 1 else 0 }
+        assertTrue(moves("batteryWheel"))
+        assertTrue("braking", moves("wheelBattery"))
+        assertFalse("standing", moves())
+        assertFalse("engine makes the current", moves("engineBattery", "batteryWheel"))
+        assertFalse("engine drives", moves("engineWheel"))
     }
 
     @Test fun newerVersionIsFoundNumberByNumber() {

@@ -198,7 +198,7 @@ private fun FuelUse(fuel: Fuel, accent: Accent) {
         line(size.width, Color(0xFF2C2F37)) // always there, also without a value
         if (now > 0) line((size.width * now).coerceAtLeast(size.height), accent.color)
     }
-    // as on the dashboard: a full bar is 50 km/l. The car sends only how full it is.
+    // as on the dashboard: a full bar is 50 km/l
     Canvas(Modifier.padding(top = 8.dp).size(300.dp, 4.dp)) {
         val r = size.height / 2
         for (i in 0..4) drawCircle(Dim, r, Offset(r + (size.width - 2 * r) * i / 4, r))

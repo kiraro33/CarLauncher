@@ -29,16 +29,17 @@ internal const val TURN_RIGHT = 2
 private const val LIGHTS = 140059
 private const val FUEL_NOW = 100002
 private const val FUEL_AVERAGE = 100003
+private const val ENERGY = 160003
 private const val STEERING = 140057 // degrees of the steering wheel divided by 540, positive to the right
 
 /** What the car says about its lamps and gear. Its CAN box sends nothing about high beam, fog lamps or brake: a raw log showed none. */
 data class Lamps(val on: Boolean, val left: Boolean, val right: Boolean, val reverse: Boolean)
 
-/** [average] in km/l. [now] is how far the car's own bar for this moment is filled, from 0 to 1: it tells no number for that. Null is what the car does not know. */
+/** [average] in km/l. [now] is how far the bar for this moment is filled, from 0 to 1 at 50 km/l as on the dashboard. Null is what the car does not know. */
 data class Fuel(val average: Float?, val now: Float?)
 
 private const val PER_LITRE = 1 // the unit of a car set to km/l
-private const val BAR_STEPS = 21f
+private const val FULL_BAR = 50f
 
 /** From the unit the car is set to: 0 is mpg (US), 1 km/l, 2 l/100 km. Zero stands for "not known yet". */
 internal fun kmPerLitre(value: Float, unit: Int): Float? = when {
@@ -49,8 +50,17 @@ internal fun kmPerLitre(value: Float, unit: Int): Float? = when {
     else -> null
 }
 
-/** In l/100 km a long bar would mean the opposite, so then there is none. */
-internal fun fuelBar(value: Float, unit: Int): Float? = if (unit == PER_LITRE && value in 0f..BAR_STEPS) value / BAR_STEPS else null
+/** In l/100 km a long bar would mean the opposite, so then there is none. [value] stays far too low without the engine, where the dashboard shows a full bar. */
+internal fun fuelBar(value: Float, unit: Int, onBattery: Boolean): Float? = when {
+    unit != PER_LITRE -> null
+    onBattery -> 1f
+    value in 0f..FULL_BAR -> value / FULL_BAR
+    else -> null
+}
+
+/** The car moves without its engine: the battery drives the wheels, or the wheels charge it. [flow] tells 1 for each way the energy goes. */
+internal fun onBattery(flow: (String) -> Int) =
+    flow("engineBattery") == 0 && flow("engineWheel") == 0 && (flow("batteryWheel") == 1 || flow("wheelBattery") == 1)
 
 /** How far the front wheels are turned, in degrees, to the left when positive. An HR-V turns its steering wheel about 14 times as far. */
 internal fun wheelAngle(steering: Float) = if (steering.isNaN()) 0f else (-steering * 540 / 14).coerceIn(-32f, 32f)
@@ -99,7 +109,8 @@ class CarData(private val context: Context) {
     /** Null while the car has not said anything: the service answers zero then, and below zero when the car has no average. */
     fun fuel(): Fuel? {
         val average = getBundle(FUEL_AVERAGE)?.takeIf { it.getFloat("value") != 0f } ?: return null
-        return Fuel(kmPerLitre(average.getFloat("value"), average.getInt("unit", -1)), getBundle(FUEL_NOW)?.let { fuelBar(it.getFloat("value", -1f), it.getInt("unit", -1)) })
+        val electric = getBundle(ENERGY)?.let { onBattery(it::getInt) } == true
+        return Fuel(kmPerLitre(average.getFloat("value"), average.getInt("unit", -1)), getBundle(FUEL_NOW)?.let { fuelBar(it.getFloat("value", -1f), it.getInt("unit", -1), electric) })
     }
 
     fun steering(): Float = call(GET_FLOAT, STEERING) { it.readFloat() } ?: 0f
