@@ -198,7 +198,17 @@ private fun FuelUse(fuel: Fuel, accent: Accent) {
         line(size.width, Color(0xFF2C2F37)) // always there, also without a value
         if (now > 0) line((size.width * now).coerceAtLeast(size.height), accent.color)
     }
-    Spacer(Modifier.height(14.dp))
+    // as on the dashboard: a full bar is 50 km/l. The car sends only how full it is.
+    Canvas(Modifier.padding(top = 8.dp).size(300.dp, 4.dp)) {
+        val r = size.height / 2
+        for (i in 0..4) drawCircle(Dim, r, Offset(r + (size.width - 2 * r) * i / 4, r))
+    }
+    Box(Modifier.width(300.dp)) {
+        Txt("0", 22, Dim, Modifier.align(Alignment.CenterStart))
+        Txt("25", 22, Dim, Modifier.align(Alignment.Center))
+        Txt("50", 22, Dim, Modifier.align(Alignment.CenterEnd))
+    }
+    Spacer(Modifier.height(4.dp))
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
         Glyph(Icons.Fuel, stringResource(R.string.set_fuel), 38, Dim)
         Txt(fuel.average?.let { String.format(Locale.ROOT, "%.1f", it) } ?: "–", 40, bold = true)
