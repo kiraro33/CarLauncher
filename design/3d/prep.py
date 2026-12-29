@@ -1,6 +1,6 @@
-# car.blend -> rig.blend: parts grouped under a hinge each, colours of the owner's car, own grille and plate
+# car.blend -> rig.blend: parts grouped under a hinge each, colours of the owner's car, own plate
 import bpy,bmesh,math,sys
-from mathutils import Vector
+from mathutils import Vector,Matrix
 from mathutils.bvhtree import BVHTree
 out=sys.argv[-1]; S=bpy.context.scene; D=bpy.data
 meshes=[o for o in D.objects if o.type=="MESH"]
@@ -55,56 +55,29 @@ for k,v in cnt.items(): print("GRP",k,len(v),v[:40])
 M=D.materials
 def pbr(name,col,met,rough,coat=0):
     m=M.new(name); m.use_nodes=True; p=m.node_tree.nodes["Principled BSDF"]; p.inputs["Base Color"].default_value=(*col,1); p.inputs["Metallic"].default_value=met; p.inputs["Roughness"].default_value=rough; p.inputs["Coat Weight"].default_value=coat; p.inputs["Coat Roughness"].default_value=.03; return m
-white=pbr("pearl",(.80,.81,.83),0,.28,1); dash=pbr("dash",(.42,.43,.46),0,.25); plate=pbr("plate",(.8,.8,.8),0,.5); ink=pbr("ink",(.02,.02,.025),0,.5)
+white=pbr("pearl",(.80,.81,.83),0,.28,1); plate=pbr("plate",(.8,.8,.8),0,.5); ink=pbr("ink",(.02,.02,.025),0,.5)
 for o in objs:
     n=o.name; mt=o.material_slots[0].material if o.material_slots else None
     if mt and (mt.name=="carpaint" or n.startswith(("pasted__shell_123","pasted__shell_125"))) or n.startswith("GN_PARTS_v02_VEZEL_RS_Parts_shell_114_black_gloss"): 
         if n.startswith("GN_PARTS_v02_VEZEL_RS_Parts_shell_114") and box(o)[1][2]<.85: continue
         for s in o.material_slots: s.material=white
-# the owner's grille: rows of short dashes on black instead of the slats of the newer model
-deps=bpy.context.evaluated_depsgraph_get()
 def find(n): return next(o for o in D.objects if o.name.startswith(n))
-for n in ("Object001_chrome","GN_PARTS_v02_VEZEL_RS_Parts_shell_40"): 
-    o=find(n); print("GRILLE",n,box(o),[s.material.name for s in o.material_slots])
-import numpy as np
-from mathutils.geometry import convex_hull_2d
-back=find("GN_PARTS_v02_VEZEL_RS_Parts_shell_17"); slats=find("Object001_chrome")
-back.hide_render=slats.hide_render=True
-V=np.array([v.co[:] for v in slats.data.vertices]); key=np.round(V[:,[0,2]]/.04).astype(int); front={}
-for k,v in zip(map(tuple,key),V):
-    if k not in front or v[1]<front[k][1]: front[k]=v
-F=np.array(list(front.values())); X,Y,Z=F[:,0],F[:,1],F[:,2]
-A=np.stack([np.ones_like(X),X*X,Z,X**4],1); co=np.linalg.lstsq(A,Y,rcond=None)[0]; print("GRILLE fit",co,np.abs(A@co-Y).max())
-surf=lambda x,z: float(co@np.array([1,x*x,z,x**4]))-.008
-pts=[(v.co.x,v.co.z) for v in back.data.vertices]; hull=[Vector(pts[i]) for i in convex_hull_2d(pts)]
-def within(x,z,m=0):
-    sg=[]
-    for i in range(len(hull)):
-        p,q=hull[i],hull[(i+1)%len(hull)]; e=q-p; sg.append((e.x*(z-p.y)-e.y*(x-p.x))/e.length)
-    return min(sg)>m or max(sg)<-m
-bm=bmesh.new(); g=.012 # the black sheet behind
-for i in range(-40,40):
-    for j in range(20):
-        x,z=i*g,.37+j*g
-        if within(x+g/2,z+g/2,-.004): bm.faces.new([bm.verts.new((a,surf(a,c)+.012,c)) for a,c in ((x,z),(x+g,z),(x+g,z+g),(x,z+g))])
-m=D.meshes.new("sheet"); bm.to_mesh(m); o=D.objects.new("sheet",m); m.materials.append(pbr("sheet",(.004,.004,.005),0,.35)); S.collection.objects.link(o)
-bm=bmesh.new(); rows=10
-for j in range(rows):
-    z=.388+j*(.572-.388)/(rows-1)
-    for i in range(-10,11):
-        x=(i+(j%2)*.5)*.046
-        if not within(x,z,.012) or (abs(x)<.082 and z>.452) or (.29<x<.43 and .465<z<.515): continue
-        t=Vector((.01,surf(x+.005,z)-surf(x-.005,z),0)).normalized(); c=Vector((x,surf(x,z),z)); up=Vector((0,.15,1)).normalized(); w,h,d=.0150,.0048,.006
-        n=t.cross(up).normalized(); n=n if n.y<0 else -n
-        v=[bm.verts.new(c+t*sx*w*(1 if sz>0 else .78)+up*sz*h+n*d*k) for k in (0,1) for sx,sz in ((-1,-1),(1,-1),(1,1),(-1,1))]
-        for f in ((4,5,6,7),(0,1,5,4),(1,2,6,5),(2,3,7,6),(3,0,4,7)): bm.faces.new([v[a] for a in f])
-bmesh.ops.recalc_face_normals(bm,faces=bm.faces)
-m=D.meshes.new("dashes"); bm.to_mesh(m); print("dashes",len(m.polygons)//5); o=D.objects.new("dashes",m); m.materials.append(dash); S.collection.objects.link(o)
+# chrome mirrors the dark around the car, so the slats of the grille get some grey of their own
+slats=pbr("slats",(.24,.25,.27),0,.2); slats.node_tree.nodes["Principled BSDF"].inputs["IOR"].default_value=2.2; find("Object001_chrome").material_slots[0].material=slats
 # a plate that says HR-V, never the real number
 bpy.ops.mesh.primitive_cube_add(size=1,location=(0,-2.212,.305)); p=bpy.context.object; p.scale=(.34,.012,.115); p.name="plate"; p.data.materials.append(plate)
 bv=p.modifiers.new("b","BEVEL"); bv.width=.004
 def text(t,size,z,mat):
     c=D.curves.new(t,"FONT"); c.body=t; c.size=size; c.align_x="CENTER"; c.align_y="CENTER"; c.extrude=.001; c.offset=.0016 if size>.05 else .0003; o=D.objects.new("txt",c); S.collection.objects.link(o); o.location=(0,-2.2195,z); o.rotation_euler=(math.pi/2,0,0); c.materials.append(mat)
 text("HR-V",.082,.316,ink); text("e:HEV",.026,.265,ink)
+# the same at the back, where the model has the plate and the name of the Japanese car
+def behind(t,size,up,mat,o,x=0): # text on the outer face of o, [up] metres over its middle
+    f=max((f for f in o.data.polygons if f.normal.y>.3),key=lambda f:f.area); n=f.normal.normalized(); r=Vector((-1,0,0)); u=n.cross(r).normalized()
+    b=box(o); c=Vector(((b[0][0]+b[1][0])/2,f.center.y,f.center.z))+u*(up+((b[0][2]+b[1][2])/2-f.center.z)/u.z)+r*x+n*.002
+    k=D.curves.new(t,"FONT"); k.body=t; k.size=size; k.align_x=k.align_y="CENTER"; k.extrude=.001; k.offset=.0016 if size>.05 else .0003; e=D.objects.new("txt",k); S.collection.objects.link(e); k.materials.append(mat)
+    m=Matrix.Identity(4); m.col[0][:3]=r; m.col[1][:3]=u; m.col[2][:3]=n; m.col[3][:3]=c; e.matrix_world=m; bpy.context.view_layer.update()
+    e.parent=E["TRUNK"]; e.matrix_parent_inverse=E["TRUNK"].matrix_world.inverted()
+old=find("GN_v01_pCube_Fr_Hev"); old.data.materials.clear(); old.data.materials.append(plate); behind("HR-V",.082,.011,ink,old); behind("e:HEV",.026,-.04,ink,old)
+name=find("LOGO_VEZEL"); name.hide_render=True; behind("HR-V",.034,0,pbr("letters",(.7,.71,.73),1,.15),name)
 import os; sys.path.insert(0,os.path.dirname(os.path.abspath(__file__))); import engine; engine.build(); bpy.context.view_layer.update()
 bpy.ops.wm.save_as_mainfile(filepath=out)

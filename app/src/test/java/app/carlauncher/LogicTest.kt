@@ -66,6 +66,33 @@ class LogicTest {
         foot(REAR_WHEEL).let { (x, y) -> near(x, y, ground(2.61f, 0f)) }
     }
 
+    @Test fun everyModelHasItsPictures() {
+        val assets = java.io.File("src/main/assets")
+        fun index(folder: String) = java.io.File(assets, "$folder/index.txt").useLines { places(it) }
+        val shared = index("spin")
+        for (m in CarModel.entries - CarModel.RS25) {
+            val own = index(m.key)
+            assertEquals(own.keys.map { "$it.webp" }.toSet() + "index.txt", java.io.File(assets, m.key).list()!!.toSet())
+            for (side in 0..71) assertTrue("${m.key} $side", own.keys.any { it.startsWith("%02d_body-".format(side)) })
+            own.filterKeys { '-' in it }.forEach { (name, at) -> // a patch must lie inside the picture it goes into
+                val whole = shared[name.substringBefore('-')] ?: return@forEach
+                assertTrue("$name $at $whole", at.left >= whole.left && at.top >= whole.top && at.right <= whole.right && at.bottom <= whole.bottom)
+            }
+        }
+    }
+
+    @Test fun carTurnsAllTheWayRound() {
+        assertEquals("a touch does not leave the usual view", 0, sideOf(2.4f))
+        assertEquals(listOf(1, 71, 36, 0), listOf(sideOf(5f), sideOf(-5f), sideOf(180f), sideOf(359f)))
+        // the road turns with it: half way round, the right front wheel is where the left rear one was
+        onTurntable(0f, 0f, 180f).let { assertEquals(2.61f, it.x, .01f); assertEquals(1.52f, it.y, .01f) }
+        onTurntable(3f, 1f, 0f).let { assertEquals(3f, it.x, .001f); assertEquals(1f, it.y, .001f) }
+        assertEquals("the usual view stays as it is", 1f to 0f, fit(92, 886, 4..915))
+        for ((left, right) in listOf(-91 to 959, -98 to 901, -46 to 960)) fit(left, right, 4..915).let { (scale, move) ->
+            assertTrue("$left", 490 + (left - 490) * scale + move >= 3.9f && 490 + (right - 490) * scale + move <= 915.1f)
+        }
+    }
+
     @Test fun wheelNeverSeemsToTurnBackwards() {
         // five spokes, 30 pictures a second: more than half a spoke, 36 degrees, would look like the other way round
         for (kmh in listOf(5, 30, 72, 120, 180)) assertTrue("$kmh km/h", Math.toDegrees(wheelTurn(kmh / 3.6f) / 30.0) in 0.1..36.0)
@@ -135,6 +162,23 @@ class LogicTest {
         assertEquals("not paint", listOf(10, 10, 10, 255), got.subList(4, 8))
         assertEquals(listOf(100, 20, 20, 128), got.subList(8, 12))
         assertEquals(listOf(7, 7, 7, 255), got.subList(12, 16))
+        val shifted = px(9, 9, 9, 255, 200, 200, 200, 255)
+        mix(shifted, 2, px(40, 40, 40, 255), 1, androidx.compose.ui.graphics.Color(1f, 0f, 0f), first = 1)
+        assertEquals(listOf(9, 9, 9, 255, 200, 40, 40, 255), shifted.map { it.toInt() and 255 })
+    }
+
+    @Test fun sunRisesAndSetsOnTime() {
+        fun at(local: String) = sunAt(java.time.LocalDateTime.parse(local).toInstant(java.time.ZoneOffset.ofHours(7)).toEpochMilli(), 18.8, 99.0)
+        // Chiang Mai, times as given by Open-Meteo
+        for ((up, down) in listOf("2026-12-29T06:55" to "2026-12-29T17:56", "2026-06-21T05:47" to "2026-06-21T19:03")) {
+            fun shifted(t: String, minutes: Long) = at(java.time.LocalDateTime.parse(t).plusMinutes(minutes).toString())
+            assertFalse(up, shifted(up, -3).isDay); assertTrue(up, shifted(up, 3).isDay)
+            assertTrue(down, shifted(down, -3).isDay); assertFalse(down, shifted(down, 3).isDay)
+        }
+        assertEquals("noon", .5f, at("2026-12-29T12:25").along, .01f)
+        assertEquals("the middle of the night", .5f, at("2026-12-29T00:25").along, .01f)
+        assertEquals("highest in winter", 48f, at("2026-12-29T12:25").height, 1f)
+        assertTrue("a summer night in the far north has sun", sunAt(1_781_989_200_000, 78.0, 15.0).isDay) // 20 June 2026, 21:00 UTC
     }
 
     @Test fun fuelUseIsReadInTheUnitOfTheCar() {

@@ -37,3 +37,6 @@ def emit(names,col,power,side=0):
     for ob in D.objects:
         if ob.type=="MESH" and any(ob.name.startswith(x) for x in names): old.append((ob,ob.material_slots[0].material)); ob.material_slots[0].material=m
     return lambda: [setattr(ob.material_slots[0],"material",x) for ob,x in old]
+def model(name): # shows the parts of one model
+    for o in D.objects:
+        if "only" in o: o.hide_render=name not in o["only"].split()

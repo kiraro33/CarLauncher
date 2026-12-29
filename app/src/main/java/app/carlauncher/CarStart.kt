@@ -17,6 +17,8 @@ import android.util.Log
 fun Context.isOurHome() = packageManager.resolveActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), PackageManager.MATCH_DEFAULT_ONLY)
     ?.activityInfo?.packageName == packageName
 
+private fun Context.homeIntent() = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).setPackage(packageName).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+
 /** Whatever wakes this app after the car starts (boot, music access), it begins here. */
 class App : Application() {
     override fun onCreate() {
@@ -32,7 +34,7 @@ class App : Application() {
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != Intent.ACTION_MY_PACKAGE_REPLACED) CarStart.check(context, "boot completed")
-        else if (context.isOurHome() && Settings.canDrawOverlays(context)) context.tryStart(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME))
+        else if (context.isOurHome() && Settings.canDrawOverlays(context)) context.tryStart(context.homeIntent())
     }
 }
 
@@ -92,7 +94,8 @@ object CarStart {
             car.reversing() -> { log("in reverse, waiting"); next(2_000) }
             else -> {
                 log(if (wasUp) "covered, opening ours" else "opening ours")
-                runCatching { app.startActivity(Intent(app, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.onFailure { log("refused: $it") }
+                // as the home key does it: opened like any other app, the first press of that key beside a map would leave the map in front
+                runCatching { app.startActivity(app.homeIntent()) }.onFailure { log("refused: $it") }
                 next(2_500, t = tries + 1, c = if (wasUp) covered + 1 else covered, up = false)
             }
         }

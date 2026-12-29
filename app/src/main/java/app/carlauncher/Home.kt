@@ -16,7 +16,9 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
@@ -52,7 +54,7 @@ class HomeActions(
 fun Home(accent: Accent, drive: Drive, media: Media, status: Status, air: Air, trip: Trip?, lamps: Lamps?, doors: Set<Door>, steer: Float, fuel: Fuel?, prefs: Prefs, barShown: Boolean, slots: Map<String, Button>, act: HomeActions) {
     val top = if (barShown) 8.dp else 44.dp // without the bar the cards need their own margin from the screen edge
     Box(Modifier.fillMaxSize()) {
-        CarScene(accent, lamps, doors, steer, drive.location.takeIf { prefs.motion.on }, prefs.paint, Modifier.align(Alignment.BottomStart).padding(start = 670.dp, bottom = 300.dp))
+        CarScene(accent, lamps, doors, steer, drive.location.takeIf { prefs.motion.on }, prefs.model, prefs.paint, Modifier.align(Alignment.BottomStart).padding(start = 670.dp, bottom = 300.dp), room = 4..915) // up to a speed of three digits
         Column(Modifier.padding(start = 48.dp, top = top, bottom = 260.dp).width(620.dp).fillMaxHeight(), Arrangement.spacedBy(24.dp)) {
             MapPanel(drive, accent, act.openMaps, Modifier.weight(1f))
             Music(media, accent, act)
@@ -75,7 +77,7 @@ fun Home(accent: Accent, drive: Drive, media: Media, status: Status, air: Air, t
 @Composable
 fun HalfHome(accent: Accent, drive: Drive, media: Media, trip: Trip?, lamps: Lamps?, doors: Set<Door>, steer: Float, prefs: Prefs, slots: Map<String, Button>, act: HomeActions) {
     Box(Modifier.fillMaxSize()) {
-        CarScene(accent, lamps, doors, steer, drive.location.takeIf { prefs.motion.on }, prefs.paint, Modifier.align(Alignment.BottomCenter).padding(bottom = 413.dp))
+        CarScene(accent, lamps, doors, steer, drive.location.takeIf { prefs.motion.on }, prefs.model, prefs.paint, Modifier.align(Alignment.BottomCenter).padding(bottom = 413.dp), room = -40..940)
         if (prefs.trip.on) Box(Modifier.padding(start = 48.dp, top = 8.dp)) { TripCard(trip, act, pressable = false) } // the history would be too small to read here
         Speed(drive, act.allowLocation, Modifier.align(Alignment.TopEnd).padding(top = 24.dp, end = 48.dp))
         Column(Modifier.align(Alignment.BottomCenter).padding(start = 48.dp, end = 48.dp, bottom = 44.dp), Arrangement.spacedBy(24.dp)) {
@@ -90,8 +92,12 @@ fun HalfHome(accent: Accent, drive: Drive, media: Media, trip: Trip?, lamps: Lam
     }
 }
 
-/** Dark studio: coloured haze behind the car and on the floor, and a shadow under it. [middle] and [up] say where the car stands, [glow] how strong the colour is. */
-fun Modifier.studio(accent: Color, middle: Int = 1120, up: Int = 0, glow: Float = .5f) = drawBehind {
+/**
+ * Dark studio: coloured haze behind the car and on the floor, and a shadow under it. With a [sky] that takes the place of the haze behind.
+ * [middle] and [up] say where the car stands, [glow] how strong the colour is. In a layer of its own, drawn once and not with every turn of the wheels.
+ */
+@Composable
+fun Studio(accent: Color, sky: Sky?, middle: Int = 1120, up: Int = 0, glow: Float = .5f, path: IntRange = middle - 420..middle + 440, cloudy: Boolean = true) = Spacer(Modifier.fillMaxSize().graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawBehind {
     fun haze(fromBottom: Int, w: Int, h: Int, c: Color, solid: Float = 0f) {
         val center = Offset(middle.dp.toPx(), size.height - (fromBottom + up).dp.toPx())
         val r = w.dp.toPx() / 2
@@ -99,10 +105,10 @@ fun Modifier.studio(accent: Color, middle: Int = 1120, up: Int = 0, glow: Float 
             drawCircle(Brush.radialGradient(0f to c, solid to c, 1f to Color.Transparent, center = center, radius = r), r, center)
         }
     }
-    haze(560, 1700, 860, accent.copy(alpha = .56f * glow))
+    if (sky != null) drawSky(sky, path, cloudy, up, glow) else haze(560, 1700, 860, accent.copy(alpha = .56f * glow))
     haze(345, 1500, 320, accent.copy(alpha = .56f * glow))
     haze(350, 960, 130, Color.Black, solid = .35f)
-}
+})
 
 @Composable
 private fun Clock(weather: Weather?, status: Status, barShown: Boolean, modifier: Modifier) {

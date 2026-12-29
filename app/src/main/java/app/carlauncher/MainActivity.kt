@@ -229,7 +229,8 @@ open class MainActivity : ComponentActivity() {
         LaunchedEffect(loaded) { if (loaded != null) pending?.let { pending = null; openSlot(it) } }
         BackHandler { if (page is Page.OneTrip) page = Page.Trips else if (page is Page.Pick) page = (page as Page.Pick).back else if (page != Page.Home) page = Page.Home else if (!isHome) moveTaskToBack(true) }
 
-        val accent = prefs.accent
+        val sky = if (prefs.sky.on) rememberSky(drive.location, drive.weather) else null
+        val accent = sky?.accent ?: prefs.accent
         BoxWithConstraints(Modifier.fillMaxSize().background(Night)) {
             // Lay out in design pixels (2000 wide), whatever density the head unit reports.
             val scale = minOf(constraints.maxWidth / 2000f, constraints.maxHeight / 1180f)
@@ -244,9 +245,11 @@ open class MainActivity : ComponentActivity() {
                     trips = { page = Page.Trips }, newTrip = { model.trips.finish(); message(R.string.trip_new) },
                 )
                 val live = model.live
-                if (half) Box(Modifier.fillMaxSize().safeDrawingPadding().studio(accent.color, middle = 496, up = 113, glow = prefs.glow)) {
+                if (half) Box(Modifier.fillMaxSize().safeDrawingPadding()) {
+                    Studio(accent.color, sky, middle = 496, up = 113, glow = prefs.glow, path = 510..630, cloudy = false) // nothing behind the speed
                     HalfHome(accent, drive, media, model.trips.current, live.lamps, live.doors, live.steer, prefs, slots, act)
-                } else Box(Modifier.fillMaxSize().safeDrawingPadding().studio(accent.color, glow = prefs.glow)) {
+                } else Box(Modifier.fillMaxSize().safeDrawingPadding()) {
+                    Studio(accent.color, sky, glow = prefs.glow)
                     Home(accent, drive, media, model.status, model.air, model.trips.current, live.lamps, live.doors, live.steer, live.fuel, prefs, barShown, slots, act)
                 }
             }
@@ -256,7 +259,7 @@ open class MainActivity : ComponentActivity() {
                         Page.Drawer -> Drawer(apps, { if (it.pkg == MAPS) openMaps(prefs.split.on) else open(it) }, { page = Page.Settings() }, ::goHome)
                         is Page.Pick -> Picker(apps, { prefs.setSlot(p.slot, it?.component, if (p.slot in HALF_SLOTS) HALF_SLOTS else BAR_SLOTS); slotVersion++; page = p.back }, { page = p.back })
                         is Page.Settings -> SettingsSheet(
-                            p.section, prefs, slots, model.live, Allowed(drive.ready, media.hasAccess, isHome, opensItself),
+                            p.section, prefs, accent, sky, slots, model.live, Allowed(drive.ready, media.hasAccess, isHome, opensItself),
                             SettingsActions(
                                 show = { page = Page.Settings(it) }, setLanguage = { prefs.language = it; recreate() },
                                 changeSlot = { page = Page.Pick(it, p) }, resetSlots = { prefs.resetSlots(); slotVersion++ },

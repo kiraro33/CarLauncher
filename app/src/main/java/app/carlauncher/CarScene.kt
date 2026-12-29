@@ -8,8 +8,13 @@ import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -18,8 +23,11 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import kotlin.math.ceil
@@ -27,6 +35,7 @@ import kotlin.math.exp
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.nio.ByteBuffer
 
@@ -35,7 +44,7 @@ private const val WIDTH = 900
 private const val HEIGHT = 600
 
 /** One picture, or several of the same place under each other, and where in the scene it goes. [black] is the same with black paint. */
-internal class Art(val id: Int, val x: Int, val y: Int, right: Int, bottom: Int, val black: Int = 0) {
+internal class Art(val name: String, val id: Int, val x: Int, val y: Int, right: Int, bottom: Int, val black: Int = 0) {
     val size = IntSize(right - x, bottom - y)
 }
 
@@ -60,9 +69,12 @@ internal fun steerRow(degrees: Float) = (STRAIGHT + (degrees / 4).roundToInt()).
 
 /** A point on the road: [back] metres behind the right front wheel, [left] metres to the car's left of it. From the camera of design/3d. */
 internal fun ground(back: Float, left: Float): Offset {
-    val d = 1 + .11479f * back + .06825f * left
+    val d = distance(back, left)
     return Offset((435.39f - 91.768f * back + 265.406f * left) / d, (581.27f + 8.6403f * back + 5.1374f * left) / d)
 }
+
+/** 1 at the right front wheel, more further away, 0 beside the camera. */
+private fun distance(back: Float, left: Float) = 1 + .11479f * back + .06825f * left
 
 /** How fast the wheel is drawn turning, in radians a second. Its real speed would look like standing still or going backwards on a screen. */
 internal fun wheelTurn(metersPerSecond: Float) = 15 * (1 - exp(-metersPerSecond / .345f / 15))
@@ -80,24 +92,29 @@ private val MARKS = listOf(.4f to -.5f, 1.9f to 2.0f, 2.7f to -.75f, 3.8f to .5f
 
 private fun Resources.load(id: Int): Bitmap = BitmapFactory.decodeResource(this, id, BitmapFactory.Options().apply { inScaled = false; inMutable = true })
 
-private fun Resources.picture(art: Art, paint: Color): ImageBitmap {
-    val white = load(art.id)
-    if (art.black == 0 || paint == WHITE_PAINT) return white.asImageBitmap()
-    val black = load(art.black)
-    val pixels = ByteArray(white.byteCount).also { white.copyPixelsToBuffer(ByteBuffer.wrap(it)) }
-    mix(pixels, white.width, ByteArray(black.byteCount).also { black.copyPixelsToBuffer(ByteBuffer.wrap(it)) }, black.width, paint)
-    white.copyPixelsFromBuffer(ByteBuffer.wrap(pixels))
-    return white.asImageBitmap()
+private fun Resources.picture(art: Art, paint: Color, own: OwnParts): ImageBitmap {
+    val at = IntRect(IntOffset(art.x, art.y), art.size)
+    return own.picture(art.name, at) { load(art.id) }.painted(if (art.black == 0 || paint == WHITE_PAINT) null else own.picture("${art.name}_k", at) { load(art.black) }, paint)
+}
+
+/** This picture of a white car in another colour, with the help of the same in [black], which starts at [x], [y] of this one. */
+internal fun Bitmap.painted(black: Bitmap?, paint: Color, x: Int = 0, y: Int = 0): ImageBitmap {
+    if (black == null) return asImageBitmap()
+    val pixels = ByteArray(byteCount).also { copyPixelsToBuffer(ByteBuffer.wrap(it)) }
+    mix(pixels, width, ByteArray(black.byteCount).also { black.copyPixelsToBuffer(ByteBuffer.wrap(it)) }, black.width, paint, y * width + x)
+    copyPixelsFromBuffer(ByteBuffer.wrap(pixels))
+    return asImageBitmap()
 }
 
 /**
  * Paints the car: what a white car shows more than a black one is light the paint itself sends back, so that share takes the colour,
- * and the reflections on top stay. [white] is RGBA with alpha multiplied in; [black] is opaque and may lack the cut-outs on the right.
+ * and the reflections on top stay. [white] is RGBA with alpha multiplied in; [black] is opaque and may lack the cut-outs on the right;
+ * it starts at the pixel [first] of the white one.
  */
-internal fun mix(white: ByteArray, width: Int, black: ByteArray, blackWidth: Int, paint: Color) {
+internal fun mix(white: ByteArray, width: Int, black: ByteArray, blackWidth: Int, paint: Color, first: Int = 0) {
     val share = floatArrayOf(paint.red, paint.green, paint.blue).map { (it / .96f * 256).toInt().coerceAtMost(256) }.toIntArray()
     for (y in 0 until black.size / 4 / blackWidth) for (x in 0 until blackWidth) {
-        val w = (y * width + x) * 4
+        val w = (first + y * width + x) * 4
         val a = white[w + 3].toInt() and 255
         if (a == 0) continue
         val b = (y * blackWidth + x) * 4
@@ -109,14 +126,23 @@ internal fun mix(white: ByteArray, width: Int, black: ByteArray, blackWidth: Int
     }
 }
 
-/** The car, with its lamps and doors as in the real one, and wheels and road moving at the speed the GPS reports. */
+/**
+ * The car, with its lamps and doors as in the real one, and wheels and road moving at the speed the GPS reports. A finger turns it round,
+ * and doors that open turn it back, as they and the steering are only drawn in the usual view. [room] is the free space across the scene.
+ */
 @Composable
-fun CarScene(accent: Accent, lamps: Lamps?, doors: Set<Door>, steer: Float, location: Location?, paint: Color, modifier: Modifier) {
+fun CarScene(accent: Accent, lamps: Lamps?, doors: Set<Door>, steer: Float, location: Location?, model: CarModel, paint: Color, modifier: Modifier, room: IntRange = -60..960) {
     val res = LocalResources.current
+    val table = remember { Turntable(res.assets) }
+    val scope = rememberCoroutineScope()
+    val own = remember(model) { OwnParts(res.assets, model) }
+    LaunchedEffect(paint, own) { table.follow(paint, own) }
+    LaunchedEffect(doors.isEmpty()) { if (doors.isNotEmpty()) table.reset() }
     var art by remember { mutableStateOf(emptyMap<Art, ImageBitmap>()) }
-    LaunchedEffect(paint) {
-        suspend fun load(which: List<Art>) = withContext(Dispatchers.IO) { which.associateWith { res.picture(it, paint) } }
-        if (art.isEmpty()) art = load(ALWAYS) else {
+    var shown by remember { mutableStateOf<CarModel?>(null) }
+    LaunchedEffect(paint, own) {
+        suspend fun load(which: List<Art>) = withContext(Dispatchers.IO) { which.associateWith { res.picture(it, paint, own) } }
+        if (shown != model) { art = load(ALWAYS); shown = model } else {
             art = art + load(listOf(BODY)) // at once, as the colour may be on its way along the bar; the many pictures of the wheels when it rests
             delay(200)
             art = art + load(ALWAYS.filter { it.black != 0 && it !== BODY })
@@ -150,79 +176,109 @@ fun CarScene(accent: Accent, lamps: Lamps?, doors: Set<Door>, steer: Float, loca
     // the door pictures are big, so only those of open doors are in memory
     val swings = Door.entries.associateWith { door ->
         var pictures by remember { mutableStateOf<List<ImageBitmap>?>(null) }
-        val moved by animateFloatAsState(if (door in doors && pictures != null) 1f else 0f, tween(door.millis), label = door.key)
+        val moved by animateFloatAsState(if (door in doors && pictures != null && table.side == null) 1f else 0f, tween(door.millis), label = door.key)
         val needed = door in doors || moved > 0
-        LaunchedEffect(needed, paint) { pictures = if (needed) withContext(Dispatchers.IO) { DOOR_ART.getValue(door).map { res.picture(it, paint) } } else null }
+        LaunchedEffect(needed, paint, own) { pictures = if (needed) withContext(Dispatchers.IO) { DOOR_ART.getValue(door).map { res.picture(it, paint, own) } } else null }
         val step = ceil(moved * door.steps).toInt()
         pictures?.takeIf { step > 0 }?.let { step to it }
     }
 
     val turned by animateFloatAsState(steer, tween(180, easing = LinearEasing), label = "steer")
 
-    Canvas(modifier.size(WIDTH.dp, HEIGHT.dp)) {
-        withTransform({ scale(size.width / WIDTH, size.height / HEIGHT, Offset.Zero) }) {
-            if (speed > 0) drawRoad(road, (speed / 4).coerceAtMost(1f))
-            fun show(a: Art, step: Int = 0, column: Int = 0, alpha: Float = 1f, blend: BlendMode = BlendMode.SrcOver, tint: ColorFilter? = null) =
-                art[a]?.let { drawImage(it, IntOffset(column * a.size.width, step * a.size.height), a.size, IntOffset(a.x, a.y), a.size, alpha, colorFilter = tint, blendMode = blend) }
+    val drag = if (doors.isNotEmpty()) Modifier else Modifier.pointerInput(Unit) {
+        detectHorizontalDragGestures({}, { scope.launch { table.rest() } }) { _, by -> scope.launch { table.turn(by / size.width * 300) } }
+    }
+    Box(modifier.size(WIDTH.dp, HEIGHT.dp)) {
+        Canvas(Modifier.fillMaxSize().then(drag)) {
+            withTransform({ scale(size.width / WIDTH, size.height / HEIGHT, Offset.Zero) }) {
+                table.side?.let { return@withTransform drawSide(it, room, accent, lamps, speed, road, blink) }
+                if (speed > 0) drawRoad(road, (speed / 4).coerceAtMost(1f), 0f)
+                fun show(a: Art, step: Int = 0, column: Int = 0, alpha: Float = 1f, blend: BlendMode = BlendMode.SrcOver, tint: ColorFilter? = null) =
+                    art[a]?.let { drawImage(it, IntOffset(column * a.size.width, step * a.size.height), a.size, IntOffset(a.x, a.y), a.size, alpha, colorFilter = tint, blendMode = blend) }
 
-            show(SHADOW)
-            val open = swings.values.any { it != null }
-            val row = steerRow(turned)
-            val apart = open || row != STRAIGHT // cutting a piece out must not cut the road behind it
-            if (apart) drawIntoCanvas { it.saveLayer(Rect(0f, 0f, WIDTH.toFloat(), HEIGHT.toFloat()), Paint()) }
-            show(BODY)
-            show(EDGES, blend = BlendMode.Plus, tint = ColorFilter.tint(accent.color, BlendMode.Modulate))
-            val blur = (speed / 14).coerceIn(0f, .85f)
-            show(REAR_WHEEL, (angle / SPOKE * WHEEL_STEPS).toInt().coerceAtMost(WHEEL_STEPS - 1))
-            if (blur > 0) show(REAR_WHEEL, WHEEL_STEPS, alpha = blur)
-            fun door(door: Door, picture: Int = 0) = swings[door]?.let { (step, pictures) ->
-                val a = DOOR_ART.getValue(door)[picture]
-                val from = IntOffset(0, (step - 1) * a.size.height)
-                val to = IntOffset(a.x, a.y)
-                drawImage(pictures[picture], from.copy(x = a.size.width), a.size, to, a.size, blendMode = BlendMode.DstOut)
-                drawImage(pictures[picture], from, a.size, to, a.size, blendMode = BlendMode.Plus)
-            }
-            door(Door.TRUNK); door(Door.RL); door(Door.FL)
-            // behind a wide open front door another part of the rear one shows
-            if (swings[Door.FR]?.first == Door.FR.steps) { door(Door.FR); door(Door.RR, 1) } else { door(Door.RR); door(Door.FR) }
-            // the right front wheel stands before its open door, so it comes after it
-            if (row != STRAIGHT) for ((wheel, cut) in listOf(LEFT_WHEEL to 1, FRONT_WHEEL to FRONT_STEPS + 1)) {
-                show(wheel, row, cut, blend = BlendMode.DstOut)
-                show(wheel, row, if (wheel === FRONT_WHEEL) (angle / SPOKE * FRONT_STEPS).toInt().coerceAtMost(FRONT_STEPS - 1) else 0, blend = BlendMode.Plus)
-            } else show(FRONT_WHEEL, row, (angle / SPOKE * FRONT_STEPS).toInt().coerceAtMost(FRONT_STEPS - 1))
-            if (blur > 0) show(FRONT_WHEEL, row, FRONT_STEPS, blur)
-            door(Door.HOOD)
-            if (apart) drawIntoCanvas { it.restore() }
+                show(SHADOW)
+                val open = swings.values.any { it != null }
+                val row = steerRow(turned)
+                val apart = open || row != STRAIGHT // cutting a piece out must not cut the road behind it
+                if (apart) drawIntoCanvas { it.saveLayer(Rect(0f, 0f, WIDTH.toFloat(), HEIGHT.toFloat()), Paint()) }
+                show(BODY)
+                show(EDGES, blend = BlendMode.Plus, tint = ColorFilter.tint(accent.color, BlendMode.Modulate))
+                val blur = (speed / 14).coerceIn(0f, .85f)
+                show(REAR_WHEEL, (angle / SPOKE * WHEEL_STEPS).toInt().coerceAtMost(WHEEL_STEPS - 1))
+                if (blur > 0) show(REAR_WHEEL, WHEEL_STEPS, alpha = blur)
+                fun door(door: Door, picture: Int = 0) = swings[door]?.let { (step, pictures) ->
+                    val a = DOOR_ART.getValue(door)[picture]
+                    val from = IntOffset(0, (step - 1) * a.size.height)
+                    val to = IntOffset(a.x, a.y)
+                    drawImage(pictures[picture], from.copy(x = a.size.width), a.size, to, a.size, blendMode = BlendMode.DstOut)
+                    drawImage(pictures[picture], from, a.size, to, a.size, blendMode = BlendMode.Plus)
+                }
+                door(Door.TRUNK); door(Door.RL); door(Door.FL)
+                // behind a wide open front door another part of the rear one shows
+                if (swings[Door.FR]?.first == Door.FR.steps) { door(Door.FR); door(Door.RR, 1) } else { door(Door.RR); door(Door.FR) }
+                // the right front wheel stands before its open door, so it comes after it
+                if (row != STRAIGHT) for ((wheel, cut) in listOf(LEFT_WHEEL to 1, FRONT_WHEEL to FRONT_STEPS + 1)) {
+                    show(wheel, row, cut, blend = BlendMode.DstOut)
+                    show(wheel, row, if (wheel === FRONT_WHEEL) (angle / SPOKE * FRONT_STEPS).toInt().coerceAtMost(FRONT_STEPS - 1) else 0, blend = BlendMode.Plus)
+                } else show(FRONT_WHEEL, row, (angle / SPOKE * FRONT_STEPS).toInt().coerceAtMost(FRONT_STEPS - 1))
+                if (blur > 0) show(FRONT_WHEEL, row, FRONT_STEPS, blur)
+                door(Door.HOOD)
+                if (apart) drawIntoCanvas { it.restore() }
 
-            if (lamps == null || lamps.on) {
-                val strength = if (lamps == null) .6f else 1f // a unit that does not tell gets them dimmed, as a picture of the car would
-                fun lamp(a: Art) = show(a, alpha = strength, blend = BlendMode.Plus)
-                if (lamps?.right != true) lamp(STRIP_R) // the strip is the turn signal too, and then not white
-                if (lamps?.left != true) lamp(STRIP_L)
-                lamp(LOW)
-                if (lamps != null) floorGlow(Offset(700f, 606f), 230f, WHITE, .14f)
+                if (lamps == null || lamps.on) {
+                    val strength = if (lamps == null) .6f else 1f // a unit that does not tell gets them dimmed, as a picture of the car would
+                    fun lamp(a: Art) = show(a, alpha = strength, blend = BlendMode.Plus)
+                    if (lamps?.right != true) lamp(STRIP_R) // the strip is the turn signal too, and then not white
+                    if (lamps?.left != true) lamp(STRIP_L)
+                    lamp(LOW)
+                    if (lamps != null) floorGlow(Offset(700f, 606f), 230f, WHITE, .14f)
+                }
+                val shown = sweep(blink)
+                if (lamps != null && shown > 0) {
+                    if (lamps.right) { show(TURN_R, shown - 1, blend = BlendMode.Plus); if (swings[Door.FR] == null) show(MIRROR_R, blend = BlendMode.Plus) }
+                    if (lamps.left) show(TURN_L, shown - 1, blend = BlendMode.Plus)
+                }
             }
-            val shown = sweep(blink)
-            if (lamps != null && shown > 0) {
-                if (lamps.right) { show(TURN_R, shown - 1, blend = BlendMode.Plus); if (swings[Door.FR] == null) show(MIRROR_R, blend = BlendMode.Plus) }
-                if (lamps.left) show(TURN_L, shown - 1, blend = BlendMode.Plus)
-            }
+        }
+        if (table.isTurned) Box(Modifier.align(Alignment.BottomEnd).padding(bottom = 24.dp).size(96.dp).card(48, Color(0xD9212329)).tap(48) { scope.launch { table.reset() } }, Alignment.Center) {
+            Glyph(Icons.Reset, stringResource(R.string.car_reset), 48)
         }
     }
 }
 
-private fun DrawScope.drawRoad(driven: Float, strength: Float) = clipRect(-50f, 200f, 1000f, 648f) { // not under the button bar or the speed
+/** The car from another [side], a simpler picture: doors closed, wheels straight. */
+private fun DrawScope.drawSide(side: Side, room: IntRange, accent: Accent, lamps: Lamps?, speed: Float, road: Float, blink: Float) {
+    val (smaller, right) = fit(side.body.left, side.body.right, room)
+    withTransform({ translate(right); scale(smaller, smaller, Offset(490f, 560f)) }) {
+        if (speed > 0) drawRoad(road, (speed / 4).coerceAtMost(1f), side.yaw)
+        fun show(name: String, alpha: Float = 1f, blend: BlendMode = BlendMode.SrcOver, tint: ColorFilter? = null) =
+            side[name]?.let { (at, picture) -> drawImage(picture, dstOffset = at.topLeft, dstSize = at.size, alpha = alpha, colorFilter = tint, blendMode = blend) }
+        show("shadow")
+        show("body")
+        show("edges", blend = BlendMode.Plus, tint = ColorFilter.tint(accent.color, BlendMode.Modulate))
+        if (speed > 0) show("wheels", (speed / 4).coerceAtMost(1f))
+        if (lamps == null || lamps.on) show("lamps", if (lamps == null) .6f else 1f, BlendMode.Plus)
+        if (sweep(blink) > 0) {
+            if (lamps?.left == true) show("turn_l", blend = BlendMode.Plus)
+            if (lamps?.right == true) show("turn_r", blend = BlendMode.Plus)
+        }
+    }
+}
+
+private fun DrawScope.drawRoad(driven: Float, strength: Float, yaw: Float) = clipRect(-50f, 200f, 1000f, 648f) { // not under the button bar or the speed
     fun mark(back: Float, length: Float, left: Float, width: Float, alpha: Float) {
-        if (back < -4 || back + length > 26) return
-        val corners = listOf(ground(back, left), ground(back + length, left), ground(back + length, left + width), ground(back, left + width))
+        val places = listOf(back to left, back + length to left, back + length to left + width, back to left + width).map { (b, l) -> onTurntable(b, l, yaw) }
+        val far = places.maxOf { it.x }
+        if (far > 26 || places.any { distance(it.x, it.y) < .5f }) return // out of sight, or beside the camera
+        val corners = places.map { ground(it.x, it.y) }
         val x = corners.sumOf { it.x.toDouble() }.toFloat() / 4
-        val fade = ((1000 - x) / 130).coerceIn(0f, 1f) * ((26 - back) / 10).coerceIn(0f, 1f)
+        val fade = ((1000 - x) / 130).coerceIn(0f, 1f) * ((26 - far) / 10).coerceIn(0f, 1f)
         drawPath(Path().apply { moveTo(corners[0].x, corners[0].y); corners.drop(1).forEach { lineTo(it.x, it.y) }; close() }, Color.White, alpha * fade * strength)
     }
     // driving forward, the road runs towards the back of the car
-    for (i in -2..5) mark(i * 5f + driven.mod(5f), 2.4f, -1.05f, .13f, .62f)
-    for (i in -2..5) mark(i * 5f + driven.mod(5f), 2.4f, 2.5f, .13f, .5f)
-    for (stretch in -1..2) for ((along, left) in MARKS) mark(stretch * 12f + (along + driven).mod(12f), .9f, left, .035f, .16f)
+    for (i in -6..5) mark(i * 5f + driven.mod(5f), 2.4f, -1.05f, .13f, .62f)
+    for (i in -6..5) mark(i * 5f + driven.mod(5f), 2.4f, 2.5f, .13f, .5f)
+    for (stretch in -3..2) for ((along, left) in MARKS) mark(stretch * 12f + (along + driven).mod(12f), .9f, left, .035f, .16f)
 }
 
 private fun DrawScope.floorGlow(at: Offset, r: Float, color: Color, strength: Float) = withTransform({ scale(1f, .18f, at) }) {

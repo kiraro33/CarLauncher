@@ -36,6 +36,7 @@
     <string name="use_as_home">ใช้เป็นหน้าโฮม</string>
     <string name="unit_settings">ตั้งค่าเครื่อง</string>
     <string name="credits_car">Honda Vezel e:HEV RS (HR-V) โดย Asadawut.Kaewma บน Sketchfab · CC BY 4.0 · มีการดัดแปลง</string>
+    <string name="credits_car22">2022 Honda HR-V e:Hev โดย tonielpro520 บน Sketchfab · CC BY 4.0 · มีการดัดแปลง</string>
     <string name="wx_clear">แดดจัด</string>
     <string name="wx_clear_night">ฟ้าโปร่ง</string>
     <string name="wx_cloudy">มีเมฆ</string>
@@ -85,6 +86,8 @@
     <string name="set_system">ระบบ</string>
     <string name="set_about">เกี่ยวกับ</string>
     <string name="set_paint">สีรถ</string>
+    <string name="car_reset">หมุนรถกลับมุมเดิม</string>
+    <string name="set_sky">ตามท้องฟ้า</string>
     <string name="set_custom">เลือกเอง</string>
     <string name="set_half">ตอนแบ่งจอ</string>
     <string name="set_split">เปิดแอปแบบแบ่งจอ</string>
@@ -104,6 +107,7 @@
     <string name="color_purple">ม่วง</string>
     <string name="color_pink">ชมพู</string>
     <string name="about_car">โมเดลรถ 3 มิติ</string>
+    <string name="about_car22">กระจังหน้า กันชน และไฟท้ายรุ่นปี 2022</string>
     <string name="about_map">แผนที่</string>
     <string name="about_weather">อากาศ</string>
     <string name="credits_air">Air4Thai กรมควบคุมมลพิษ</string>

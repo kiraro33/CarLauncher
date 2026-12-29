@@ -30,8 +30,8 @@ val PAINTS = listOf(
 )
 
 /** A switch that is remembered. */
-class Flag(private val sp: SharedPreferences, private val key: String) {
-    var on by mutableStateOf(sp.getBoolean(key, true))
+class Flag(private val sp: SharedPreferences, private val key: String, default: Boolean = true) {
+    var on by mutableStateOf(sp.getBoolean(key, default))
         private set
 
     fun set(value: Boolean) { on = value; sp.edit { putBoolean(key, value) } }
@@ -53,6 +53,14 @@ class Prefs(context: Context) {
         val c = value.color
         sp.edit { putInt("accent", android.graphics.Color.rgb((c.red * 255).toInt(), (c.green * 255).toInt(), (c.blue * 255).toInt())) }
     }
+
+    /** The theme colour follows the sun, and the sky is shown behind the car. */
+    val sky = Flag(sp, "sky", default = false)
+
+    var model by mutableStateOf(CarModel.entries.firstOrNull { it.key == sp.getString("model", null) } ?: CarModel.RS25)
+        private set
+
+    fun chooseModel(value: CarModel) { model = value; sp.edit { putString("model", value.key) } }
 
     var paint by mutableStateOf(Color(sp.getInt("paint", WHITE_PAINT.toArgb())))
         private set

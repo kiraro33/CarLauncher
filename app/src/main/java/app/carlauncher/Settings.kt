@@ -45,9 +45,8 @@ class SettingsActions(
 )
 
 @Composable
-fun SettingsSheet(section: Section, prefs: Prefs, slots: Map<String, Button>, live: CarLive, allowed: Allowed, act: SettingsActions) =
+fun SettingsSheet(section: Section, prefs: Prefs, accent: Accent, sky: Sky?, slots: Map<String, Button>, live: CarLive, allowed: Allowed, act: SettingsActions) =
     Sheet(stringResource(R.string.settings), act.close) {
-        val accent = prefs.accent
         Row(Modifier.fillMaxSize().padding(bottom = 44.dp), Arrangement.spacedBy(40.dp)) {
             Column(Modifier.width(400.dp).fillMaxHeight(), Arrangement.spacedBy(12.dp)) {
                 Section.entries.forEach { s ->
@@ -63,7 +62,7 @@ fun SettingsSheet(section: Section, prefs: Prefs, slots: Map<String, Button>, li
                 }
             }
             when (section) {
-                Section.LOOK -> Look(prefs, live, accent)
+                Section.LOOK -> Look(prefs, live, accent, sky)
                 Section.BUTTONS -> Buttons(prefs, slots, accent, act)
                 Section.SCREEN -> Group {
                     Item(R.string.language) { listOf("th" to "ไทย", "en" to "English").forEach { (code, name) -> Choice(name, code == prefs.language, accent) { act.setLanguage(code) } } }
@@ -84,6 +83,7 @@ fun SettingsSheet(section: Section, prefs: Prefs, slots: Map<String, Button>, li
                 Section.ABOUT -> Group {
                     About("CarLauncher ${BuildConfig.VERSION_NAME}", "github.com/kiraro33/CarLauncher") { Update(accent) }
                     About(stringResource(R.string.about_car), stringResource(R.string.credits_car))
+                    About(stringResource(R.string.about_car22), stringResource(R.string.credits_car22))
                     About(stringResource(R.string.about_map), "© OpenStreetMap, OpenMapTiles, OpenFreeMap")
                     About(stringResource(R.string.about_weather), "Open-Meteo.com")
                     About(stringResource(R.string.air), stringResource(R.string.credits_air))
@@ -94,27 +94,42 @@ fun SettingsSheet(section: Section, prefs: Prefs, slots: Map<String, Button>, li
 
 /** The car as it will be, with its colours right below. */
 @Composable
-private fun Look(prefs: Prefs, live: CarLive, accent: Accent) = Column(Modifier.fillMaxSize(), Arrangement.spacedBy(24.dp)) {
+private fun Look(prefs: Prefs, live: CarLive, accent: Accent, sky: Sky?) = Column(Modifier.fillMaxSize(), Arrangement.spacedBy(24.dp)) {
     Box(Modifier.fillMaxWidth().weight(1f).clip(androidx.compose.foundation.shape.RoundedCornerShape(40.dp)), Alignment.BottomCenter) {
         val density = LocalDensity.current
         CompositionLocalProvider(LocalDensity provides Density(density.density * .92f, 1f)) { // the picture is a little higher than its place here
-            Box(Modifier.fillMaxSize().studio(accent.color, middle = 775, up = -235, glow = prefs.glow), Alignment.BottomCenter) {
-                CarScene(accent, live.lamps, live.doors, live.steer, null, prefs.paint, Modifier.offset(y = 12.dp))
+            Box(Modifier.fillMaxSize(), Alignment.BottomCenter) {
+                Studio(accent.color, sky, middle = 775, up = -235, glow = prefs.glow)
+                CarScene(accent, live.lamps, live.doors, live.steer, null, prefs.model, prefs.paint, Modifier.offset(y = 12.dp))
             }
+        }
+        Column(Modifier.align(Alignment.CenterStart).padding(start = 32.dp), Arrangement.spacedBy(16.dp)) {
+            CarModel.entries.forEach { m -> Choice(m.title, m == prefs.model, accent) { prefs.chooseModel(m) } }
         }
     }
     Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
         val card = Modifier.weight(1f).card().padding(horizontal = 32.dp, vertical = 24.dp)
         Column(card, Arrangement.spacedBy(20.dp)) {
-            Heading(R.string.set_paint, PAINTS.firstOrNull { it.first == prefs.paint }?.second)
+            Box(Modifier.height(72.dp), Alignment.Center) { Heading(R.string.set_paint, PAINTS.firstOrNull { it.first == prefs.paint }?.second) }
             Swatches(PAINTS.map { it.first }, prefs.paint, prefs::choosePaint)
             HueBar(prefs.paint, prefs::choosePaint)
             ShadeBar(prefs.paint, prefs::choosePaint)
         }
         Column(card, Arrangement.spacedBy(20.dp)) {
-            Heading(R.string.accent, PRESETS.firstOrNull { it.first == accent.color }?.second)
-            Swatches(PRESETS.map { it.first }, accent.color) { prefs.chooseAccent(Accent(it)) }
-            HueBar(accent.color) { prefs.chooseAccent(Accent(it)) }
+            val choose = { c: Color -> prefs.sky.set(false); prefs.chooseAccent(Accent(c)) }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Txt(stringResource(R.string.accent), 34, bold = true, modifier = Modifier.weight(1f))
+                Row(
+                    Modifier.height(72.dp).card(24, if (sky != null) accent.color else Tile).tap(24) { prefs.sky.set(sky == null) }.padding(horizontal = 24.dp),
+                    Arrangement.spacedBy(14.dp), Alignment.CenterVertically,
+                ) {
+                    val ink = if (sky != null) accent.on else Ink
+                    Glyph(Icons.Sun, null, 40, ink)
+                    Txt(stringResource(R.string.set_sky), 30, ink, bold = true)
+                }
+            }
+            Swatches(PRESETS.map { it.first }, accent.color, choose)
+            HueBar(accent.color, choose)
             SlideBar(Brush.horizontalGradient(listOf(Color(0xFF26282F), accent.color)), prefs.glow, prefs::chooseGlow) // how strongly it lights the studio
         }
     }
