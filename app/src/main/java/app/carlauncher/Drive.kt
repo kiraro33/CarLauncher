@@ -22,7 +22,8 @@ import java.net.URL
 import java.util.Locale
 import kotlin.math.roundToInt
 
-data class Weather(val celsius: Int, val textRes: Int) {
+/** [uv] is the UV index, 0 at night and 11 or more at its strongest; null when the service does not tell. */
+data class Weather(val celsius: Int, val textRes: Int, val uv: Float? = null) {
     val icon get() = when (textRes) {
         R.string.wx_clear -> Icons.Sun
         R.string.wx_clear_night -> Icons.ScreenOff
@@ -36,8 +37,11 @@ data class Weather(val celsius: Int, val textRes: Int) {
 
 /** Position, speed and weather for the screen. Weather gets a rounded position; the map (MapCard) loads the tiles around the car. */
 class Drive(private val context: Context) {
+    private companion object { // one for all screens: each split screen is a new one, and must not ask again
+        var weatherAt = 0L
+        var known by mutableStateOf<Weather?>(null)
+    }
     private val manager = context.getSystemService(LocationManager::class.java)
-    private var weatherAt = 0L
 
     var hasPermission by mutableStateOf(false)
         private set
@@ -55,8 +59,7 @@ class Drive(private val context: Context) {
     /** Where the car points, in degrees from north. Standing still GPS cannot tell, so the last one stays, also over a restart. Null before the first drive. */
     var heading by mutableStateOf(store.getFloat("heading", -1f).takeIf { it >= 0 })
         private set
-    var weather by mutableStateOf<Weather?>(null)
-        private set
+    val weather get() = known
 
     private val listener = object : LocationListener {
         override fun onLocationChanged(l: Location) {
@@ -106,7 +109,7 @@ class Drive(private val context: Context) {
         val now = SystemClock.elapsedRealtime()
         if (weather != null && now - weatherAt < 30 * 60_000) return
         val fresh = withContext(Dispatchers.IO) { runCatching { fetchWeather(l.latitude, l.longitude) }.getOrNull() }
-        if (fresh != null) { weather = fresh; weatherAt = now } else if (now - weatherAt > 3 * 60 * 60_000) weather = null
+        if (fresh != null) { known = fresh; weatherAt = now } else if (now - weatherAt > 3 * 60 * 60_000) known = null
     }
 }
 
@@ -126,7 +129,7 @@ fun kmhNow(gps: Location?): Int? = gps?.let { speedKmh(it.speed, it.hasSpeed(), 
 
 private fun fetchWeather(lat: Double, lon: Double): Weather {
     // one decimal is about 11 km: plenty for weather, too coarse to show where the car is
-    val url = "https://api.open-meteo.com/v1/forecast?latitude=%.1f&longitude=%.1f&current=temperature_2m,weather_code,is_day".format(Locale.US, lat, lon)
+    val url = "https://api.open-meteo.com/v1/forecast?latitude=%.1f&longitude=%.1f&current=temperature_2m,weather_code,is_day,uv_index".format(Locale.US, lat, lon)
     return parseWeather(httpGet(url))
 }
 
@@ -144,7 +147,7 @@ fun httpGet(url: String): String {
 
 fun parseWeather(json: String): Weather {
     val o = JSONObject(json).getJSONObject("current")
-    return Weather(o.getDouble("temperature_2m").roundToInt(), weatherText(o.getInt("weather_code"), o.getInt("is_day") == 1))
+    return Weather(o.getDouble("temperature_2m").roundToInt(), weatherText(o.getInt("weather_code"), o.getInt("is_day") == 1), o.optDouble("uv_index").toFloat().takeIf { it >= 0 })
 }
 
 /** WMO weather codes as used by Open-Meteo. */

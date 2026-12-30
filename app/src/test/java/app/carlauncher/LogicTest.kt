@@ -59,6 +59,16 @@ class LogicTest {
         assertEquals(R.string.wx_storm, weatherText(95, true))
     }
 
+    @Test fun sunIsAsStrongAsTheUvIndex() {
+        fun weather(more: String) = parseWeather("""{"current":{"temperature_2m":31.7,"weather_code":0,"is_day":1$more}}""")
+        assertEquals(Weather(32, R.string.wx_clear, 2.35f), weather(""","uv_index":2.35"""))
+        assertNull("the service may leave it out", weather("").uv)
+        assertNull(weather(""","uv_index":null""").uv)
+        assertEquals(0f, sunPower(0f), 0f)
+        assertEquals("extreme is the end", listOf(1f, 1f), listOf(sunPower(11f), sunPower(14f)))
+        assertTrue(sunPower(3f) < sunPower(null) && sunPower(null) < sunPower(9f))
+    }
+
     @Test fun wheelsOfTheCarStandOnTheRoad() {
         fun near(x: Int, y: Int, p: androidx.compose.ui.geometry.Offset) { assertEquals(x.toFloat(), p.x, 12f); assertEquals(y.toFloat(), p.y, 12f) }
         fun foot(wheel: Art) = (wheel.x + wheel.size.width / 2) to (wheel.y + wheel.size.height)
@@ -272,6 +282,25 @@ class LogicTest {
         assertEquals("paused by hand", Step.DONE, step(0, paused = true))
         assertEquals("never into a phone call", Step.DONE, step(0, call = true))
         assertEquals("never over another player", Step.DONE, step(0, other = true))
+    }
+
+    @Test fun nothingIsOpenedOverTheReversingCamera() {
+        fun step(upFor: Long? = null, sinceBoot: Long = 90_000, touched: Boolean = false, wasUp: Boolean = false, covered: Int = 0, tries: Int = 0, screenOn: Boolean = true, pending: Boolean = false, reversing: Boolean = false) =
+            startStep(upFor, sinceBoot, touched, wasUp, covered, tries, screenOn, pending, reversing)
+        assertEquals(Start.OPEN, step())
+        assertEquals("the car has not answered", Start.ASK, step(pending = true))
+        assertEquals(Start.REVERSE, step(reversing = true))
+        assertEquals("also when ours was up already", Start.REVERSE, step(wasUp = true, covered = 1, reversing = true))
+        for (tries in 0..9) for (covered in 0..3) for (wasUp in listOf(true, false)) for (touched in listOf(true, false)) for (pending in listOf(true, false))
+            assertFalse("$tries $covered $wasUp $touched $pending", step(touched = touched, wasUp = wasUp, covered = covered, tries = tries, pending = pending, reversing = !pending) == Start.OPEN)
+        assertEquals("the unit insists: it may be a camera", Start.COVERED_AGAIN, step(wasUp = true, covered = 2))
+        assertEquals("covered once is put right", Start.OPEN, step(wasUp = true, covered = 1))
+        assertEquals(Start.GIVE_UP, step(tries = 8))
+        assertEquals(Start.ASLEEP, step(screenOn = false, reversing = true))
+        assertEquals(Start.HOLD, step(upFor = 5_000))
+        assertEquals(Start.UP, step(upFor = 8_100))
+        assertEquals("the unit is not done with its own screens", Start.HOLD, step(upFor = 20_000, sinceBoot = 40_000))
+        assertEquals("the user is at work", Start.UP, step(upFor = 100, sinceBoot = 20_000, touched = true))
     }
 
     @Test fun keptCoverHasItsOwnShape() {

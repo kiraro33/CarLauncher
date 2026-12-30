@@ -39,6 +39,23 @@ class BootReceiver : BroadcastReceiver() {
     }
 }
 
+internal enum class Start { UP, HOLD, COVERED_AGAIN, GIVE_UP, ASLEEP, ASK, REVERSE, OPEN }
+
+/**
+ * What to do about our screen after a start of the car. [upFor]: for how long it is in front, null when something else is. [sinceBoot]: during the
+ * first minute the unit is still putting up screens of its own. [covered]: how often ours was covered after it [wasUp]; it could be the camera.
+ * [pending]: the car has not answered yet, so [reversing] means nothing. Never opens anything before knowing whether the car is in reverse.
+ */
+internal fun startStep(upFor: Long?, sinceBoot: Long, touched: Boolean, wasUp: Boolean, covered: Int, tries: Int, screenOn: Boolean, pending: Boolean, reversing: Boolean): Start = when {
+    upFor != null -> if (touched || (upFor > 8_000 && sinceBoot > 60_000)) Start.UP else Start.HOLD
+    wasUp && covered >= 2 -> Start.COVERED_AGAIN
+    tries >= 8 -> Start.GIVE_UP
+    !screenOn -> Start.ASLEEP
+    pending -> Start.ASK
+    reversing -> Start.REVERSE
+    else -> Start.OPEN
+}
+
 /**
  * Brings our home screen up once after each start of the car. Some head units open their own whatever the user chose,
  * and stop other apps when the car is switched off. Needs the permission to show over other apps: without it Android
@@ -84,16 +101,21 @@ object CarStart {
         fun next(wait: Long, t: Int = tries, c: Int = covered, up: Boolean = wasUp) = handler.postDelayed({ watch(app, car, t, c, up) }, wait)
         fun end(line: String) { done(app, line); car.disconnect(); busy = false }
         val since = inFrontSince
-        val now = SystemClock.elapsedRealtime() // since boot: during the first minute the unit is still putting up screens of its own
-        when {
-            since > 0 && (touched || (now - since > 8_000 && now > 60_000)) -> end("our home is up")
-            since > 0 -> next(1_000, up = true)
-            wasUp && covered >= 2 -> end("covered again, leaving it")
-            tries >= 8 -> end("gave up")
-            !app.getSystemService(PowerManager::class.java).isInteractive -> next(2_000)
-            car.pending -> next(300) // never open anything before knowing whether the car is in reverse
-            car.reversing() -> { log("in reverse, waiting"); next(2_000) }
-            else -> {
+        val now = SystemClock.elapsedRealtime()
+        val pending = car.pending // before asking for the gear: an answer that comes in between must not count as "not in reverse"
+        val step = startStep(
+            upFor = if (since > 0) now - since else null, sinceBoot = now, touched = touched, wasUp = wasUp, covered = covered, tries = tries,
+            screenOn = app.getSystemService(PowerManager::class.java).isInteractive, pending = pending, reversing = car.reversing(),
+        )
+        when (step) {
+            Start.UP -> end("our home is up")
+            Start.HOLD -> next(1_000, up = true)
+            Start.COVERED_AGAIN -> end("covered again, leaving it")
+            Start.GIVE_UP -> end("gave up")
+            Start.ASLEEP -> next(2_000)
+            Start.ASK -> next(300)
+            Start.REVERSE -> { log("in reverse, waiting"); next(2_000) }
+            Start.OPEN -> {
                 log(if (wasUp) "covered, opening ours" else "opening ours")
                 // as the home key does it: opened like any other app, the first press of that key beside a map would leave the map in front
                 runCatching { app.startActivity(app.homeIntent()) }.onFailure { log("refused: $it") }

@@ -3,6 +3,7 @@ package app.carlauncher
 import android.content.ContentValues
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
+import android.database.sqlite.SQLiteException
 import android.database.sqlite.SQLiteOpenHelper
 import android.location.Location
 import android.os.Build
@@ -10,6 +11,7 @@ import android.os.Environment
 import android.os.Handler
 import android.os.Looper
 import android.provider.MediaStore
+import android.util.Log
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -90,7 +92,9 @@ fun Context.saveToDownloads(name: String, type: String, write: (OutputStream) ->
         contentResolver.delete(uri, null, null) // half a file looks like a good one
         throw e
     }
-    return "$folder/$name"
+    // Android has given it another name when there was such a file already
+    val given = runCatching { contentResolver.query(uri, arrayOf(MediaStore.Downloads.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null } }.getOrNull()
+    return "$folder/${given ?: name}"
 }
 
 /** Records trips and answers for the history. Everything stays in a database on the head unit. */
@@ -107,34 +111,46 @@ class TripLog private constructor(private val context: Context) {
     var current by mutableStateOf<Trip?>(null)
         private set
 
+    /** Null when the database cannot be read or written, as with a full storage. That may cost a trip, but never the home screen. */
+    private fun <T> safely(what: () -> T): T? = try {
+        what()
+    } catch (e: SQLiteException) {
+        null.also { Log.w("Trips", "database: $e") }
+    }
+
     @Synchronized
-    fun load() {
+    fun load() { safely(::open) }
+
+    private fun open() {
         if (loaded) return
-        loaded = true
         val last = read("id DESC LIMIT 1").firstOrNull() // the last one recorded, whatever its date
+        show(last?.takeIf { it.start != store.getLong("finished", 0) })
+        loaded = true // not before: what could not be read is tried again
         val old = keptSince(last?.end ?: 0, System.currentTimeMillis())
         db.writableDatabase.run {
             delete("point", "trip IN (SELECT id FROM trip WHERE stop < ?)", arrayOf("$old"))
             delete("trip", "stop < ?", arrayOf("$old"))
         }
-        show(last?.takeIf { it.start != store.getLong("finished", 0) })
     }
 
     @Synchronized
-    fun add(l: Location, keepRoute: Boolean) {
-        load()
+    fun add(l: Location, keepRoute: Boolean) { safely { record(l, keepRoute) } }
+
+    private fun record(l: Location, keepRoute: Boolean) {
+        open()
         val p = Point(l.time, l.latitude, l.longitude, l.speed * 3.6f, l.accuracy)
         val meters = previous?.let { FloatArray(1).apply { Location.distanceBetween(it.lat, it.lon, p.lat, p.lon, this) }[0].toDouble() } ?: 0.0
         var t = trip
         if (startsNewTrip(t, p.t)) {
             if (p.kmh < 5) { previous = p; return } // parked: wait for the car to drive off
             t = Trip(0, p.t, p.t, 0.0, 0f)
-            t = t.copy(id = db.writableDatabase.insert("trip", null, values(t)))
+            t = t.copy(id = db.writableDatabase.insertOrThrow("trip", null, values(t)))
             previous = null
             stored = null
         }
         val next = advance(t!!, previous, p, meters)
         previous = p
+        show(next) // goes on counting also when it cannot be written down
         val s = stored
         // every reading while moving, a few while standing at a light
         if (s == null || p.kmh >= 3 || s.kmh >= 3 || p.t - s.t >= 30_000) {
@@ -152,7 +168,6 @@ class TripLog private constructor(private val context: Context) {
                 }
             }
         }
-        show(next)
     }
 
     /** The next drive starts a new trip, however short the stop, also when the car is switched off before it. */
@@ -162,8 +177,9 @@ class TripLog private constructor(private val context: Context) {
         show(null)
     }
 
+    /** Null when they cannot be read, which is not the same as none. */
     @Synchronized
-    fun trips() = read("start DESC")
+    fun trips(): List<Trip>? = safely { read("start DESC") }
 
     private fun read(order: String): List<Trip> =
         db.readableDatabase.rawQuery("SELECT id,start,stop,meters,max FROM trip ORDER BY $order", null).use { c ->
@@ -171,24 +187,27 @@ class TripLog private constructor(private val context: Context) {
         }
 
     @Synchronized
-    fun points(id: Long): List<Point> =
+    fun points(id: Long): List<Point>? = safely {
         db.readableDatabase.rawQuery("SELECT t,lat,lon,kmh,acc FROM point WHERE trip=? ORDER BY t", arrayOf("$id")).use { c ->
             List(c.count) { c.moveToNext(); Point(c.getLong(0), c.getDouble(1), c.getDouble(2), c.getFloat(3), c.getFloat(4)) }
         }
+    }
 
-    /** Null deletes all of them. */
+    /** Null deletes all of them. False when it did not work. */
     @Synchronized
-    fun delete(id: Long?) {
+    fun delete(id: Long?): Boolean = safely {
         val which = id?.let { arrayOf("$it") }
         db.writableDatabase.delete("point", which?.let { "trip=?" }, which)
         db.writableDatabase.delete("trip", which?.let { "id=?" }, which)
         if (id == null || id == trip?.id) finish()
-    }
+        true
+    } ?: false
 
     /** Writes the trip where a file manager finds it, and returns that place. */
     fun export(trip: Trip): String {
         val name = "trip-" + SimpleDateFormat("yyyy-MM-dd-HHmm", Locale.US).format(Date(trip.start)) + ".csv"
-        return context.saveToDownloads(name, "text/csv") { it.write(tripCsv(points(trip.id), TimeZone.getDefault()).toByteArray()) }
+        val points = points(trip.id) ?: error("not readable")
+        return context.saveToDownloads(name, "text/csv") { it.write(tripCsv(points, TimeZone.getDefault()).toByteArray()) }
     }
 
     private fun show(t: Trip?) {

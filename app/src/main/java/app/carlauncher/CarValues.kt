@@ -110,7 +110,7 @@ internal class CarValues private constructor(private val context: Context) {
             val all = if (car.connected) listed.toMap() else null
             main.post { readings = all }
             handler.removeCallbacks(this) // write() may have started the next look
-            handler.postDelayed(this, 500)
+            if (watched || writing) handler.postDelayed(this, 500) // or ended the recording
         }
     }
 
@@ -122,13 +122,15 @@ internal class CarValues private constructor(private val context: Context) {
         if (!writing) return
         runCatching { file.appendText(lines.toString()) } // without room for it, that part is lost
         lines.clear()
-        if (file.length() > LONGEST) save {}
+        if (file.length() <= LONGEST || save {}) return
+        writing = false // not to be copied again and again: the file waits for the button, or for the next start
+        restart()
     }
 
     /** Ends the recording and hands its place to [done], or null when it could not be saved; then it goes on. */
-    fun finish(done: (String?) -> Unit) { handler.post { write(); if (writing) save(done) } }
+    fun finish(done: (String?) -> Unit) { handler.post { write(); if (file.exists()) save(done) } }
 
-    private fun save(done: (String?) -> Unit) {
+    private fun save(done: (String?) -> Unit): Boolean {
         val place = runCatching { context.saveToDownloads("canbus-${stamp()}.txt", "text/plain") { out -> file.inputStream().use { it.copyTo(out) } } }.getOrNull()
         if (place != null) {
             file.delete()
@@ -137,6 +139,7 @@ internal class CarValues private constructor(private val context: Context) {
             restart()
         }
         main.post { recording = place == null; done(place) }
+        return place != null
     }
 
     /** Copies the unit's car apps, as they are, into one zip. Null when there are none or it cannot be written. */

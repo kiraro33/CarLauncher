@@ -69,21 +69,21 @@ fun rememberMapView(gestures: Boolean, onDrawn: () -> Unit = {}, ready: (MapLibr
     return view
 }
 
-/** A picture of where the car is. Touches go to the card, which opens the real navigation app. */
+/** A picture of where the car is and where it points. Touches go to the card, which opens the real navigation app. It stands [still] while a page covers it. */
 @Composable
-fun LiveMap(location: Location?, accent: Accent, modifier: Modifier = Modifier) {
+fun LiveMap(location: Location?, heading: Float?, still: Boolean, accent: Accent, modifier: Modifier = Modifier) {
     var map by remember { mutableStateOf<MapLibreMap?>(null) }
     var drawn by remember { mutableStateOf(false) }
     var late by remember { mutableStateOf(false) }
     val view = rememberMapView(gestures = false, onDrawn = { drawn = true }) { m, _ -> map = m }
     LaunchedEffect(Unit) { delay(8_000); late = true }
-    LaunchedEffect(location, map) {
+    LaunchedEffect(location, map, still) {
+        if (still) return@LaunchedEffect
         val m = map ?: return@LaunchedEffect
         val l = location ?: return@LaunchedEffect
         val far = m.cameraPosition.zoom < 10
-        val heading = if (l.hasBearing() && l.speed > 2f) l.bearing.toDouble() else m.cameraPosition.bearing
         val update = CameraUpdateFactory.newCameraPosition(
-            CameraPosition.Builder().target(LatLng(l.latitude, l.longitude)).zoom(15.5).bearing(heading).build(),
+            CameraPosition.Builder().target(LatLng(l.latitude, l.longitude)).zoom(15.5).bearing(heading?.toDouble() ?: m.cameraPosition.bearing).build(),
         )
         if (far) m.moveCamera(update) else m.easeCamera(update, 700, false)
     }

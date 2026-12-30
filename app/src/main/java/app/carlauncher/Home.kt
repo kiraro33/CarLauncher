@@ -59,12 +59,12 @@ class HomeActions(
  * (speed, clock, 360 camera, radio, phone). The car is decoration and takes the middle.
  */
 @Composable
-fun Home(accent: Accent, drive: Drive, media: Media, status: Status, air: Air, trip: Trip?, lamps: Lamps?, doors: Set<Door>, steer: Float, fuel: Fuel?, prefs: Prefs, barShown: Boolean, slots: Map<String, Button>, act: HomeActions) {
+fun Home(accent: Accent, drive: Drive, media: Media, status: Status, air: Air, trip: Trip?, lamps: Lamps?, doors: Set<Door>, steer: Float, fuel: Fuel?, prefs: Prefs, barShown: Boolean, covered: Boolean, slots: Map<String, Button>, act: HomeActions) {
     val top = if (barShown) 8.dp else 44.dp // without the bar the cards need their own margin from the screen edge
     Box(Modifier.fillMaxSize()) {
         CarScene(accent, lamps, doors, steer, { if (prefs.motion.on) kmhNow(drive.location) else 0 }, prefs.model, prefs.paint, Modifier.align(Alignment.BottomStart).padding(start = 670.dp, bottom = 300.dp), room = 4..915) // up to a speed of three digits
         Column(Modifier.padding(start = 48.dp, top = top, bottom = 260.dp).width(620.dp).fillMaxHeight(), Arrangement.spacedBy(24.dp)) {
-            MapPanel(drive, accent, act.openMaps, Modifier.weight(1f))
+            MapPanel(drive, covered, accent, act.openMaps, Modifier.weight(1f))
             Music(media, accent, act)
         }
         Row(Modifier.padding(start = 692.dp, top = top), Arrangement.spacedBy(16.dp)) {
@@ -254,9 +254,9 @@ private fun FuelUse(fuel: Fuel, accent: Accent) {
 }
 
 @Composable
-private fun MapPanel(drive: Drive, accent: Accent, open: () -> Unit, modifier: Modifier) {
+private fun MapPanel(drive: Drive, still: Boolean, accent: Accent, open: () -> Unit, modifier: Modifier) {
     Box(modifier.fillMaxWidth().card()) {
-        LiveMap(drive.location, accent, Modifier.fillMaxSize())
+        LiveMap(drive.location, drive.heading, still, accent, Modifier.fillMaxSize())
         Row(
             Modifier.align(Alignment.BottomStart).padding(24.dp).height(104.dp).card(32, Color(0xEB0C0D10)).border(2.dp, Color(0x24FFFFFF), RoundedCornerShape(32.dp)).padding(start = 32.dp, end = 40.dp),
             Arrangement.spacedBy(20.dp), Alignment.CenterVertically,

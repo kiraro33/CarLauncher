@@ -14,6 +14,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathOperation
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
@@ -59,8 +60,11 @@ private val TONES = listOf(
     Tone(50f, Color(0xFF11406F), Color(0xFF327AA8), Color(0xFF3FA9FF)),
 )
 
-/** [clouds] from 0 to 1. [minute] only makes the clouds drift. */
-class Sky(val sun: Sun, val clouds: Float, val minute: Long) {
+/** How strongly the sun is drawn, from 0 to 1 at a UV index of 11, which is called extreme. In between while it is not known. */
+internal fun sunPower(uv: Float?) = if (uv == null) .5f else (uv / 11).coerceIn(0f, 1f)
+
+/** [clouds] from 0 to 1. [minute] only makes the clouds drift. [power] is that of [sunPower]. */
+class Sky(val sun: Sun, val clouds: Float, val minute: Long, val power: Float) {
     private val next = TONES.indexOfFirst { it.height >= sun.height }.let { if (it < 0) TONES.lastIndex else it.coerceAtLeast(1) }
     private val from = TONES[next - 1]
     private val to = TONES[next]
@@ -82,7 +86,7 @@ private fun clouds(weather: Weather?) = when (weather?.textRes) {
 @Composable
 fun rememberSky(location: Location?, weather: Weather?): Sky {
     val minute by produceState(System.currentTimeMillis() / 60_000) { while (true) { delay(1_000); value = System.currentTimeMillis() / 60_000 } }
-    return remember(minute, location == null, weather) { Sky(sunAt(minute * 60_000, location?.latitude ?: 13.5, location?.longitude ?: 101.0), clouds(weather), minute) }
+    return remember(minute, location == null, weather) { Sky(sunAt(minute * 60_000, location?.latitude ?: 13.5, location?.longitude ?: 101.0), clouds(weather), minute, sunPower(weather?.uv)) }
 }
 
 private val STARS = Random(7).run { List(90) { Triple(nextFloat(), nextFloat(), nextFloat()) } }
@@ -108,9 +112,19 @@ internal fun DrawScope.drawSky(sky: Sky, path: IntRange, cloudy: Boolean, up: In
     /** What the clouds leave of a disc: their glow comes through, the disc itself does not. */
     fun disc(o: Offset, r: Float) = clouds.fold(Path().apply { addOval(Rect(o, r)) }) { left, c -> Path.combine(PathOperation.Difference, left, c) }
     if (sky.sun.isDay) {
-        val c = lerp(Color(0xFFFFF0C0), sky.accent.color, (.6f - sky.sun.height / 30).coerceIn(0f, .6f))
-        drawCircle(Brush.radialGradient(listOf(c.copy(alpha = .5f), c.copy(alpha = .12f), Color.Transparent), at, 230.dp.toPx()), 230.dp.toPx(), at, alpha = dim * strength)
-        drawPath(disc(at, 34.dp.toPx()), c, alpha = dim)
+        // too bright to have an edge, or it would pass for a full moon: white in the middle, golden light around it, and faint rays
+        val gold = lerp(Color(0xFFFFC44A), Color(0xFFFF7A2E), (1 - sky.sun.height / 20).coerceIn(0f, 1f))
+        fun light(r: Float, strength: Float, vararg stops: Pair<Float, Color>) = drawCircle(Brush.radialGradient(*stops, 1f to gold.copy(alpha = 0f), center = at, radius = r), r, at, alpha = dim * strength)
+        val p = sky.power // the higher the UV index, the longer the rays and the wider the light
+        light((200 + 280 * p).dp.toPx(), strength, 0f to gold.copy(alpha = .5f + .4f * p), .12f to gold.copy(alpha = .3f + .25f * p), .4f to gold.copy(alpha = .08f + .08f * p))
+        clipPath(clouds.fold(Path()) { all, c -> Path.combine(PathOperation.Union, all, c) }, ClipOp.Difference) {
+            for (i in 0 until 16) rotate(i * 22.5f + 6, at) {
+                val end = at.y - (50 + (if (i % 2 == 0) 210 else 120) * p).dp.toPx()
+                val half = (4 + 5 * p).dp.toPx()
+                drawPath(Path().apply { moveTo(at.x - half, at.y); lineTo(at.x, end); lineTo(at.x + half, at.y); close() }, Brush.verticalGradient(listOf(gold.copy(alpha = 0f), gold.copy(alpha = .25f + .5f * p)), end, at.y), alpha = dim * strength)
+            }
+            light((50 + 28 * p).dp.toPx(), 1f, 0f to Color.White, .42f to Color(0xFFFFFBEA), .58f to lerp(Color(0xFFFFEBA6), gold, .3f).copy(alpha = .8f), .75f to gold.copy(alpha = .3f))
+        }
     } else {
         val dark = ((-sky.sun.height - 3) / 9).coerceIn(0f, 1f) * (1 - sky.clouds * .8f)
         val r = 30.dp.toPx()

@@ -25,6 +25,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
@@ -62,7 +63,10 @@ internal class Model(app: Application) : AndroidViewModel(app) {
     val trips = TripLog.get(app)
     val live = CarLive(app)
     var page by mutableStateOf<Page>(Page.Home)
-    var apps by mutableStateOf<List<AppEntry>?>(null) // null until the first load is done
+
+    companion object { // one for all screens: each split screen is a new one, and must not draw all icons again
+        var apps by mutableStateOf<List<AppEntry>?>(null) // null until the first load is done
+    }
 }
 
 /** The same screen beside the map. A class of its own, as the home screen itself cannot be put into a split screen. */
@@ -188,7 +192,7 @@ open class MainActivity : ComponentActivity() {
 
     @Composable
     private fun Root() {
-        val loaded = model.apps
+        val loaded = Model.apps
         val apps = loaded.orEmpty()
         var pending by remember { mutableStateOf<Slot?>(null) } // tapped before the apps were known
         val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -197,15 +201,15 @@ open class MainActivity : ComponentActivity() {
                 pending = null
                 // right after boot Android can fail to hand out an icon, so look again before giving up
                 for (attempt in 1..3) {
-                    val fresh = loadApps(this@MainActivity, model.apps.orEmpty())
-                    model.apps = fresh
+                    val fresh = loadApps(this@MainActivity, Model.apps.orEmpty())
+                    Model.apps = fresh
                     if (fresh.all { it.icon != null }) break
                     delay(5_000)
                 }
             }
         }
         LaunchedEffect(drive.location != null) {
-            lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { while (true) { drive.refreshWeather(); model.air.refresh(drive.location); Updates.nowAndThen(this@MainActivity); delay(60_000) } }
+            lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { while (true) { drive.refreshWeather(); if (this@MainActivity !is HalfActivity) model.air.refresh(drive.location); Updates.nowAndThen(this@MainActivity); delay(60_000) } }
         }
         LaunchedEffect(Unit) { withContext(Dispatchers.IO) { model.trips.load() } }
         LaunchedEffect(page == Page.Dark, prefs.hideBar.on) { showSystem(dark = page == Page.Dark, hideBar = prefs.hideBar.on) }
@@ -245,12 +249,13 @@ open class MainActivity : ComponentActivity() {
                     trips = { page = Page.Trips }, newTrip = { model.trips.finish(); message(R.string.trip_new) },
                 )
                 val live = model.live
-                if (half) Box(Modifier.fillMaxSize().safeDrawingPadding()) {
+                val under = Modifier.fillMaxSize().drawWithContent { if (page == Page.Home) drawContent() } // Android would draw it also behind another page, and behind the black
+                if (half) Box(under.safeDrawingPadding()) {
                     Studio(accent.color, sky, middle = 496, up = 113, glow = prefs.glow, path = 510..630, cloudy = false) // nothing behind the speed
                     HalfHome(accent, drive, media, model.trips.current, live.lamps, live.doors, live.steer, prefs, slots, act)
-                } else Box(Modifier.fillMaxSize().safeDrawingPadding()) {
+                } else Box(under.safeDrawingPadding()) {
                     Studio(accent.color, sky, glow = prefs.glow)
-                    Home(accent, drive, media, model.status, model.air, model.trips.current, live.lamps, live.doors, live.steer, live.fuel, prefs, barShown, slots, act)
+                    Home(accent, drive, media, model.status, model.air, model.trips.current, live.lamps, live.doors, live.steer, live.fuel, prefs, barShown, covered = page != Page.Home, slots, act)
                 }
             }
             CompositionLocalProvider(LocalDensity provides Density(if (half) constraints.maxWidth / 1200f else scale, 1f)) {

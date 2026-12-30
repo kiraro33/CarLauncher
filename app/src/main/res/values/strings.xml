@@ -65,6 +65,7 @@
     <string name="trip_recording">กำลังบันทึกทริป</string>
     <string name="history">ประวัติทริป</string>
     <string name="history_empty">ยังไม่มีทริป</string>
+    <string name="history_failed">อ่านหรือแก้ประวัติไม่ได้ พื้นที่ในจออาจเต็ม</string>
     <string name="distance">ระยะทาง</string>
     <string name="duration">เวลา</string>
     <string name="average">เฉลี่ย</string>

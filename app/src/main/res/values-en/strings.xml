@@ -65,6 +65,7 @@
     <string name="trip_recording">Recording trip</string>
     <string name="history">Trip history</string>
     <string name="history_empty">No trips yet</string>
+    <string name="history_failed">The history cannot be read or changed. The storage may be full.</string>
     <string name="distance">Distance</string>
     <string name="duration">Time</string>
     <string name="average">Average</string>

@@ -124,6 +124,7 @@ class Media(private val context: Context) {
     }
 
     fun stop() {
+        main.removeCallbacksAndMessages(null) // see resume(): the user has gone on to something else
         if (!started) return
         sessions.removeOnActiveSessionsChangedListener(onSessions)
         watched.forEach { it.unregisterCallback(callback) }
@@ -170,7 +171,6 @@ class Media(private val context: Context) {
                     .addFlags(Intent.FLAG_INCLUDE_STOPPED_PACKAGES or Intent.FLAG_RECEIVER_FOREGROUND), // the unit stops all apps when the car is switched off
             )
         }
-        main.removeCallbacksAndMessages(null)
         main.postDelayed({
             val c = controller
             if (c == null) pm.getLaunchIntentForPackage(pkg)?.let { context.startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
@@ -184,8 +184,11 @@ class Media(private val context: Context) {
     private fun appName(pkg: String): String? =
         runCatching { context.packageManager.run { getApplicationLabel(getApplicationInfo(pkg, 0)).toString() } }.getOrNull()
 
-    fun toggle() = controller?.transportControls?.let { if (now?.playing == true) { SideCamera.paused(); it.pause() } else it.play() }
-        ?: if (hasAccess) resume() else context.pressMediaKey(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
+    fun toggle() {
+        main.removeCallbacksAndMessages(null) // see resume(): paused by hand meanwhile, it must not start again
+        controller?.transportControls?.let { if (now?.playing == true) { SideCamera.paused(); it.pause() } else it.play() }
+            ?: if (hasAccess) resume() else context.pressMediaKey(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
+    }
 
     fun next() = controller?.transportControls?.skipToNext() ?: context.pressMediaKey(KeyEvent.KEYCODE_MEDIA_NEXT)
     fun previous() = controller?.transportControls?.skipToPrevious() ?: context.pressMediaKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS)

@@ -3,6 +3,11 @@ package app.carlauncher
 import android.content.res.Resources
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.BitmapShader
+import android.graphics.ComposeShader
+import android.graphics.PorterDuff
+import android.graphics.RadialGradient
+import android.graphics.Shader
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -29,6 +34,8 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import kotlin.math.sin
+import kotlin.random.Random
 import kotlin.math.ceil
 import kotlin.math.exp
 import kotlin.math.roundToInt
@@ -87,6 +94,30 @@ private val WHITE = Color(0xFFF4F8FF)
 
 /** Marks on the road surface: how far along a 12 m stretch, and how far to the left of the right wheels. */
 private val MARKS = listOf(.4f to -.5f, 1.9f to 2.0f, 2.7f to -.75f, 3.8f to .5f, 5.1f to -.35f, 6.3f to 1.9f, 7.2f to -.6f, 8.4f to 1.1f, 9.3f to -.25f, 10.6f to -.7f, 11.3f to 2.2f)
+
+/** A piece of asphalt, one lane wide: grain, patches, and the darker tracks the wheels leave. It repeats without a seam, also where [CarScene] counts its 60 metres anew. */
+private const val TILE = 512
+private const val TILE_LENGTH = 60f / 17
+private const val LANE = 3.55f
+private const val LANE_RIGHT = -1.05f // its right edge, from the right wheels
+private const val VERGE = 64 // rows of nothing on both sides: there is asphalt in the lane of the car only
+private const val LANE_ROW = LANE / (TILE - 2 * VERGE) // how wide one row is
+private val asphalt by lazy {
+    val random = Random(3)
+    val turn = 2 * Math.PI / TILE
+    val pixels = IntArray(TILE * TILE) { i ->
+        if (i / TILE !in VERGE until TILE - VERGE) return@IntArray 0
+        val along = i % TILE * turn
+        val across = i / TILE * turn
+        val patches = sin(along + 2 * sin(across)) + sin(2 * across - along) * .6 + sin(3 * along + across) * .4
+        val left = (i / TILE - VERGE) * LANE_ROW + LANE_RIGHT
+        val track = listOf(0f, 1.52f).sumOf { exp(-((left - it) * (left - it)) / .05f).toDouble() }
+        val stone = random.nextFloat().let { if (it > .985f) 46 else if (it < .03f) -26 else ((it - .5f) * 30).toInt() }
+        val v = (74 + 3.5 * patches - 13 * track + stone).toInt().coerceIn(0, 255)
+        android.graphics.Color.rgb(v, v + 2, v + 6)
+    }
+    Bitmap.createBitmap(pixels, TILE, TILE, Bitmap.Config.ARGB_8888).apply { setHasMipMap(true) }
+}
 
 private fun Resources.load(id: Int): Bitmap = BitmapFactory.decodeResource(this, id, BitmapFactory.Options().apply { inScaled = false; inMutable = true })
 
@@ -195,7 +226,7 @@ fun CarScene(accent: Accent, lamps: Lamps?, opened: Set<Door>, steer: Float, kmh
         Canvas(Modifier.fillMaxSize().then(drag)) {
             withTransform({ scale(size.width / WIDTH, size.height / HEIGHT, Offset.Zero) }) {
                 table.side?.let { return@withTransform drawSide(it, room, accent, lamps, speed, road, blink) }
-                if (speed > 0) drawRoad(road, (speed / 4).coerceAtMost(1f), 0f)
+                drawRoad(road, (speed / 4).coerceAtMost(1f), 0f)
                 fun show(a: Art, step: Int = 0, column: Int = 0, alpha: Float = 1f, blend: BlendMode = BlendMode.SrcOver, tint: ColorFilter? = null) = art[a]?.run {
                     // a signal that does not run has a single picture
                     drawImage(picture, IntOffset(column * at.width, step.coerceAtMost(rows - 1) * at.height), at.size, at.topLeft, at.size, alpha, colorFilter = tint, blendMode = blend)
@@ -254,7 +285,7 @@ fun CarScene(accent: Accent, lamps: Lamps?, opened: Set<Door>, steer: Float, kmh
 private fun DrawScope.drawSide(side: Side, room: IntRange, accent: Accent, lamps: Lamps?, speed: Float, road: Float, blink: Float) {
     val (smaller, right) = fit(side.body.left, side.body.right, room)
     withTransform({ translate(right); scale(smaller, smaller, Offset(490f, 560f)) }) {
-        if (speed > 0) drawRoad(road, (speed / 4).coerceAtMost(1f), side.yaw)
+        drawRoad(road, (speed / 4).coerceAtMost(1f), side.yaw)
         fun show(name: String, alpha: Float = 1f, blend: BlendMode = BlendMode.SrcOver, tint: ColorFilter? = null) =
             side[name]?.let { (at, picture) -> drawImage(picture, dstOffset = at.topLeft, dstSize = at.size, alpha = alpha, colorFilter = tint, blendMode = blend) }
         show("shadow")
@@ -269,7 +300,18 @@ private fun DrawScope.drawSide(side: Side, room: IntRange, accent: Accent, lamps
     }
 }
 
-private fun DrawScope.drawRoad(driven: Float, strength: Float, yaw: Float) = clipRect(-50f, 200f, 1000f, 648f) { // not under the button bar or the speed
+private fun DrawScope.drawRoad(driven: Float, strength: Float, yaw: Float) = clipRect(-700f, 200f, 1300f, 740f) { // it fades out behind the button bar
+    // the same view as [ground], as a matrix: from metres on the road to the picture
+    val view = android.graphics.Matrix().apply {
+        setValues(floatArrayOf(-91.768f, 265.406f, 435.39f, 8.6403f, 5.1374f, 581.27f, .11479f, .06825f, 1f))
+        preRotate(-yaw, 1.3056f, .76f)
+        preTranslate(driven, LANE_RIGHT - VERGE * LANE_ROW)
+        preScale(TILE_LENGTH / TILE, LANE_ROW)
+    }
+    val stone = BitmapShader(asphalt, Shader.TileMode.REPEAT, Shader.TileMode.CLAMP).apply { setLocalMatrix(view) }
+    val near = RadialGradient(0f, 0f, 1f, intArrayOf(-1, -1, 0), floatArrayOf(0f, .45f, 1f), Shader.TileMode.CLAMP) // lit around the car, lost in the dark further away
+        .apply { setLocalMatrix(android.graphics.Matrix().apply { setScale(820f, 260f); postTranslate(470f, 490f) }) }
+    drawIntoCanvas { it.nativeCanvas.drawRect(-700f, 200f, 1300f, 740f, android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG).apply { shader = ComposeShader(stone, near, PorterDuff.Mode.DST_IN); alpha = 200 }) }
     fun mark(back: Float, length: Float, left: Float, width: Float, alpha: Float) {
         val places = listOf(back to left, back + length to left, back + length to left + width, back to left + width).map { (b, l) -> onTurntable(b, l, yaw) }
         val far = places.maxOf { it.x }
@@ -277,12 +319,14 @@ private fun DrawScope.drawRoad(driven: Float, strength: Float, yaw: Float) = cli
         val corners = places.map { ground(it.x, it.y) }
         val x = corners.sumOf { it.x.toDouble() }.toFloat() / 4
         val fade = ((1000 - x) / 130).coerceIn(0f, 1f) * ((26 - far) / 10).coerceIn(0f, 1f)
-        drawPath(Path().apply { moveTo(corners[0].x, corners[0].y); corners.drop(1).forEach { lineTo(it.x, it.y) }; close() }, Color.White, alpha * fade * strength)
+        drawPath(Path().apply { moveTo(corners[0].x, corners[0].y); corners.drop(1).forEach { lineTo(it.x, it.y) }; close() }, Color.White, alpha * fade)
     }
     // driving forward, the road runs towards the back of the car
-    for (i in -6..5) mark(i * 5f + driven.mod(5f), 2.4f, -1.05f, .13f, .62f)
-    for (i in -6..5) mark(i * 5f + driven.mod(5f), 2.4f, 2.5f, .13f, .5f)
-    for (stretch in -3..2) for ((along, left) in MARKS) mark(stretch * 12f + (along + driven).mod(12f), .9f, left, .035f, .16f)
+    clipRect(-700f, 200f, 1300f, 664f) { // not between the buttons
+        for (i in -6..5) mark(i * 5f + driven.mod(5f), 2.4f, LANE_RIGHT, .13f, .62f)
+        for (i in -14..13) mark(i * 2f, 2f, LANE_RIGHT + LANE, .13f, .5f) // the edge of the road
+        for (stretch in -3..2) for ((along, left) in MARKS) mark(stretch * 12f + (along + driven).mod(12f), .9f, left, .035f, .16f * strength)
+    }
 }
 
 private fun DrawScope.floorGlow(at: Offset, r: Float, color: Color, strength: Float) = withTransform({ scale(1f, .18f, at) }) {

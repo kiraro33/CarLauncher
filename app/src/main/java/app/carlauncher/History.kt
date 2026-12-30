@@ -69,11 +69,14 @@ private fun DeleteButton(label: Int, onDelete: () -> Unit) {
 @Composable
 fun TripList(log: TripLog, onOpen: (Trip) -> Unit, onClose: () -> Unit) {
     var trips by remember { mutableStateOf<List<Trip>?>(null) }
+    var failed by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    LaunchedEffect(Unit) { trips = withContext(Dispatchers.IO) { log.trips() } }
+    suspend fun load() { trips = withContext(Dispatchers.IO) { log.trips() }; failed = trips == null }
+    LaunchedEffect(Unit) { load() }
     Sheet(stringResource(R.string.history), onClose, {
-        if (!trips.isNullOrEmpty()) DeleteButton(R.string.delete_all) { scope.launch { withContext(Dispatchers.IO) { log.delete(null) }; trips = emptyList() } }
+        if (!trips.isNullOrEmpty()) DeleteButton(R.string.delete_all) { scope.launch { if (withContext(Dispatchers.IO) { log.delete(null) }) load() else failed = true } }
     }) {
+        if (failed) Txt(stringResource(R.string.history_failed), 36, Dim, Modifier.padding(bottom = 24.dp))
         val list = trips ?: return@Sheet
         if (list.isEmpty()) Txt(stringResource(R.string.history_empty), 36, Dim)
         LazyColumn(contentPadding = PaddingValues(bottom = 48.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -105,9 +108,11 @@ private fun Fact(label: Int, value: String, modifier: Modifier = Modifier, dot: 
 fun TripDetail(log: TripLog, trip: Trip, onMessage: (Int, String?) -> Unit, onClose: () -> Unit) {
     var points by remember { mutableStateOf<List<Point>?>(null) }
     var selected by remember { mutableIntStateOf(0) }
+    var failed by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     LaunchedEffect(Unit) {
-        val all = withContext(Dispatchers.IO) { log.points(trip.id).takeWhile { it.t <= trip.end + 5_000 } } // not the parking afterwards
+        val all = withContext(Dispatchers.IO) { log.points(trip.id)?.takeWhile { it.t <= trip.end + 5_000 } } // not the parking afterwards
+        if (all == null) { failed = true; return@LaunchedEffect }
         selected = all.indices.maxByOrNull { if (all[it].accuracy <= 25) all[it].kmh else 0f } ?: 0 // the moment a ticket would be about
         points = all
     }
@@ -118,8 +123,9 @@ fun TripDetail(log: TripLog, trip: Trip, onMessage: (Int, String?) -> Unit, onCl
                 if (place != null) onMessage(R.string.exported, place) else onMessage(R.string.export_failed, null)
             }
         }
-        DeleteButton(R.string.delete) { scope.launch { withContext(Dispatchers.IO) { log.delete(trip.id) }; onClose() } }
+        DeleteButton(R.string.delete) { scope.launch { if (withContext(Dispatchers.IO) { log.delete(trip.id) }) onClose() else failed = true } }
     }) {
+        if (failed) Txt(stringResource(R.string.history_failed), 36, Dim, Modifier.padding(bottom = 24.dp))
         val p = points ?: return@Sheet
         if (p.isEmpty()) {
             Txt(stringResource(R.string.no_route), 36, Dim)
