@@ -129,14 +129,15 @@ internal fun mix(white: ByteArray, width: Int, black: ByteArray, blackWidth: Int
 
 /**
  * The car, with its lamps and doors as in the real one, and wheels and road moving at the speed [kmh]. A finger turns it round,
- * and doors that open turn it back, as they and the steering are only drawn in the usual view. [room] is the free space across the scene.
+ * and [opened] doors turn it back, as they and the steering are only drawn in the usual view. [room] is the free space across the scene.
  */
 @Composable
-fun CarScene(accent: Accent, lamps: Lamps?, doors: Set<Door>, steer: Float, kmh: () -> Int?, model: CarModel, paint: Color, modifier: Modifier, room: IntRange = -60..960) {
+fun CarScene(accent: Accent, lamps: Lamps?, opened: Set<Door>, steer: Float, kmh: () -> Int?, model: CarModel, paint: Color, modifier: Modifier, room: IntRange = -60..960) {
     val res = LocalResources.current
     val table = remember { Turntable(res.assets) }
     val scope = rememberCoroutineScope()
     val own = remember(model) { OwnParts(res.assets, model) }
+    val doors = remember(opened, own) { opened.filter { d -> DOOR_ART.getValue(d).any { own.place(it) != null } } } // one without pictures must not stop the finger
     LaunchedEffect(paint, own) { table.follow(paint, own) }
     LaunchedEffect(doors.isEmpty()) { if (doors.isNotEmpty()) table.reset() }
     var art by remember { mutableStateOf(emptyMap<Art, Shown>()) }
@@ -239,7 +240,7 @@ fun CarScene(accent: Accent, lamps: Lamps?, doors: Set<Door>, steer: Float, kmh:
                 val shown = sweep(blink)
                 if (lamps != null && shown > 0) {
                     if (lamps.right) { show(TURN_R, shown - 1, blend = BlendMode.Plus); if (swings[Door.FR] == null) show(MIRROR_R, blend = BlendMode.Plus) }
-                    if (lamps.left) show(TURN_L, shown - 1, blend = BlendMode.Plus)
+                    if (lamps.left) { show(TURN_L, shown - 1, blend = BlendMode.Plus); if (swings[Door.FL] == null) show(MIRROR_L, blend = BlendMode.Plus) }
                 }
             }
         }

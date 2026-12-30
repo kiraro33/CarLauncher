@@ -34,7 +34,7 @@ internal class OwnParts(private val assets: AssetManager, val model: CarModel) {
     fun place(name: String) = places[name]
 
     /** Where [art] goes for this model, null when it has no such picture. */
-    fun place(art: Art): IntRect? = if (model.whole) places[art.name] else IntRect(IntOffset(art.x, art.y), art.size)
+    fun place(art: Art): IntRect? = if (model.whole) places[art.name] else if (art.id == 0) null else IntRect(IntOffset(art.x, art.y), art.size)
 
     /** The picture [name] as this model has it: [shared] is that of the first model, which covers [at]. */
     fun picture(name: String, at: IntRect, shared: () -> Bitmap): Bitmap {

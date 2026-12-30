@@ -27,4 +27,4 @@ The models themselves are not in this repository. Download them as glTF, then ru
 | `imp.py`, `altis.py` | the Altis: `altis.blend`, with the doors on hinges and the list of its lamps. `export.py` then renders all parts but the bonnet, with `spin0-72`; `install.py ... altis14` puts them into a folder of their own |
 | `install.py` | copies the pictures into the app and writes `CarArt.kt` |
 
-`studio.py` holds the camera and the lights. If the camera changes, so do the numbers in `ground()` of `CarScene.kt`.
+`studio.py` holds the camera and the lights. If the camera changes, so do the numbers in `ground()` of `CarScene.kt` and `"camera"` in `altis.py`, which has to be rendered again too.

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Air4Thai sends its certificate without the one that vouches for it, and Android does not look for that by itself. So this address, and no
+     other, may also be vouched for by the three that Let's Encrypt signs with. They end on 2 September 2028; the check stays as strict as before. -->
+<network-security-config>
+    <domain-config>
+        <domain includeSubdomains="false">air4thai.pcd.go.th</domain>
+        <trust-anchors>
+            <certificates src="system" />
+            <certificates src="@raw/letsencrypt_yr1" />
+            <certificates src="@raw/letsencrypt_yr2" />
+            <certificates src="@raw/letsencrypt_yr3" />
+        </trust-anchors>
+    </domain-config>
+</network-security-config>

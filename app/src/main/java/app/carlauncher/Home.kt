@@ -75,7 +75,7 @@ fun Home(accent: Accent, drive: Drive, media: Media, status: Status, air: Air, t
         if (prefs.compass.on) drive.heading?.let { Compass(it, accent, Modifier.align(Alignment.TopEnd).padding(top = top + 236.dp, end = 64.dp)) }
         val shown = fuel.takeIf { prefs.fuel.on }
         Column(Modifier.align(Alignment.BottomEnd).padding(end = 64.dp, bottom = if (shown == null) 292.dp else 284.dp), horizontalAlignment = Alignment.End) {
-            if (prefs.speed.on) Speed(drive, act.allowLocation, Modifier)
+            Speed(drive, prefs.speed.on, act.allowLocation, Modifier)
             if (shown != null) FuelUse(shown, accent)
         }
         Bar(slots, act, Modifier.align(Alignment.BottomCenter).padding(start = 48.dp, end = 48.dp, bottom = 44.dp))
@@ -88,7 +88,7 @@ fun HalfHome(accent: Accent, drive: Drive, media: Media, trip: Trip?, lamps: Lam
     Box(Modifier.fillMaxSize()) {
         CarScene(accent, lamps, doors, steer, { if (prefs.motion.on) kmhNow(drive.location) else 0 }, prefs.model, prefs.paint, Modifier.align(Alignment.BottomCenter).padding(bottom = 413.dp), room = -40..940)
         if (prefs.trip.on) Box(Modifier.padding(start = 48.dp, top = 8.dp)) { TripCard(trip, act, pressable = false) } // the history would be too small to read here
-        if (prefs.speed.on) Speed(drive, act.allowLocation, Modifier.align(Alignment.TopEnd).padding(top = 24.dp, end = 48.dp))
+        Speed(drive, prefs.speed.on, act.allowLocation, Modifier.align(Alignment.TopEnd).padding(top = 24.dp, end = 48.dp))
         Column(Modifier.align(Alignment.BottomCenter).padding(start = 48.dp, end = 48.dp, bottom = 44.dp), Arrangement.spacedBy(24.dp)) {
             media.now?.let { MusicStrip(it, media, accent, act.openPlayer) }
             Row(Modifier.height(192.dp), Arrangement.spacedBy(16.dp)) {
@@ -180,17 +180,19 @@ private fun TripCard(trip: Trip?, act: HomeActions, pressable: Boolean = true) {
     InfoCard(Icons.Route, stringResource(if (over) R.string.trip_last else R.string.trip), footer, press) { Big(kmText(trip.meters)); Txt(stringResource(R.string.km), 34, Dim, Modifier.padding(start = 14.dp)) }
 }
 
+/** Also with the number hidden it says when GPS is off, as map, weather and trips need it too. */
 @Composable
-private fun Speed(drive: Drive, allow: () -> Unit, modifier: Modifier) {
+private fun Speed(drive: Drive, shown: Boolean, allow: () -> Unit, modifier: Modifier) {
     val l = drive.location
     // re-check while parked in a tunnel or garage, when no new fixes arrive
     var tick by remember { mutableIntStateOf(0) }
     LaunchedEffect(Unit) { while (true) { delay(1_000); tick++ } }
     val kmh = remember(l, tick) { kmhNow(l) }
     Column(modifier, horizontalAlignment = Alignment.End) {
-        if (kmh != null) BasicText(kmh.toString(), style = TextStyle(color = Ink, fontSize = 240.sp, lineHeight = 220.sp, fontFamily = Digits))
+        if (shown && kmh != null) BasicText(kmh.toString(), style = TextStyle(color = Ink, fontSize = 240.sp, lineHeight = 220.sp, fontFamily = Digits))
         when {
             !drive.ready -> Pill(stringResource(R.string.gps_off), onClick = allow)
+            !shown -> {}
             // after a minute without signal nothing at all: the dashboard has a speed too
             kmh == null -> if (remember(l, tick) { SystemClock.elapsedRealtime() - drive.speedAt < 60_000 }) Txt(stringResource(R.string.gps_wait), 32, Dim)
             else -> Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {

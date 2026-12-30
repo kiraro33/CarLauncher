@@ -28,7 +28,8 @@ NAMES={"car_accent":"EDGES","wheel_front":"FRONT_WHEEL","wheel_rear":"REAR_WHEEL
 t="package app.carlauncher\n\n// Written by design/3d/install.py together with the pictures. Change the scripts there, not this file.\n\n"
 for n,k in FULL.items(): t+=f"internal val {k} = Art(\"{n}\", R.drawable.{n}, 0, 0, 900, 600{K(n)})\n"
 for n,k in NAMES.items(): t+=f"internal val {k} = Art(\"{n}\", R.drawable.{n}, {', '.join(map(str,info[n]))}{K(n)})\n"
-t+="internal val ALWAYS = listOf("+", ".join([*FULL.values(),*NAMES.values()])+")\n\n"
+t+='internal val MIRROR_L = Art("lamp_mirror_l", 0, 0, 0, 0, 0) // hidden on the HR-Vs; a car of its own may show it\n'
+t+="internal val ALWAYS = listOf("+", ".join([*FULL.values(),*NAMES.values(),"MIRROR_L"])+")\n\n"
 a=lambda n:f"Art(\"{n}\", R.drawable.{n}, {', '.join(map(str,info[n]))}{K(n)})"
 t+="/** For the rear right door also as seen past an open front door. */\ninternal val DOOR_ART = mapOf(\n"
 for d in ("FL","FR","RL","RR","TRUNK","HOOD"): t+=f"    Door.{d} to listOf({a('door_'+d.lower())}{', '+a('door_rr2') if d=='RR' else ''}),\n"

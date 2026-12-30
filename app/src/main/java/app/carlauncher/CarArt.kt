@@ -14,7 +14,8 @@ internal val LOW = Art("lamp_low", R.drawable.lamp_low, 492, 308, 879, 411)
 internal val TURN_R = Art("lamp_turn_r", R.drawable.lamp_turn_r, 442, 287, 689, 424)
 internal val TURN_L = Art("lamp_turn_l", R.drawable.lamp_turn_l, 797, 273, 892, 385)
 internal val MIRROR_R = Art("lamp_mirror_r", R.drawable.lamp_mirror_r, 226, 199, 394, 331)
-internal val ALWAYS = listOf(BODY, SHADOW, EDGES, FRONT_WHEEL, REAR_WHEEL, LEFT_WHEEL, STRIP_R, STRIP_L, LOW, TURN_R, TURN_L, MIRROR_R)
+internal val MIRROR_L = Art("lamp_mirror_l", 0, 0, 0, 0, 0) // hidden on the HR-Vs; a car of its own may show it
+internal val ALWAYS = listOf(BODY, SHADOW, EDGES, FRONT_WHEEL, REAR_WHEEL, LEFT_WHEEL, STRIP_R, STRIP_L, LOW, TURN_R, TURN_L, MIRROR_R, MIRROR_L)
 
 /** For the rear right door also as seen past an open front door. */
 internal val DOOR_ART = mapOf(

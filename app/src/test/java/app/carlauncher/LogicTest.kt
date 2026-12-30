@@ -77,7 +77,7 @@ class LogicTest {
                 for (side in 1..71) for (layer in listOf("body", "body_k", "edges", "shadow", "lamps")) assertTrue("${m.key} $side $layer", "%02d_$layer".format(side) in own)
                 assertTrue("${m.key}: only head-on no wheel turns", own.keys.count { it.endsWith("_wheels") } >= shared.keys.count { it.endsWith("_wheels") })
                 val doors = (Door.entries - Door.HOOD).flatMap { DOOR_ART.getValue(it) }
-                for (a in listOf(BODY, SHADOW, EDGES, FRONT_WHEEL, REAR_WHEEL, LOW, TURN_R, TURN_L, MIRROR_R) + doors) {
+                for (a in listOf(BODY, SHADOW, EDGES, FRONT_WHEEL, REAR_WHEEL, LOW, TURN_R, TURN_L, MIRROR_R, MIRROR_L) + doors) {
                     assertTrue("${m.key} ${a.name}", a.name in own)
                     if (a.black != 0) assertEquals("${a.name}_k", own[a.name], own["${a.name}_k"])
                 }
