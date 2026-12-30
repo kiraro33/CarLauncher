@@ -95,6 +95,8 @@
     <string name="split_full">เต็มจอ</string>
     <string name="set_reset">คืนปุ่มทั้งหมดเป็นค่าเริ่มต้น</string>
     <string name="set_trip">ทริป</string>
+    <string name="set_speed">ความเร็ว (GPS)</string>
+    <string name="set_fuel_none">รถไม่ส่งค่านี้</string>
     <string name="set_compass">เข็มทิศ</string>
     <string name="set_motion">ถนนและล้อเคลื่อนไหว</string>
     <string name="set_open">เปิด</string>
@@ -186,4 +188,6 @@
     <string name="dev_apps">แอปตั้งค่ารถของจอ</string>
     <string name="dev_copy">คัดลอก</string>
     <string name="dev_copying">กำลังคัดลอก</string>
+    <string name="about_altis">รถ Altis 2014</string>
+    <string name="credits_altis">2014 Toyota Corolla E180 EU โดย Armored Wave บน Sketchfab · CC BY 4.0 · มีการดัดแปลง</string>
 </resources>

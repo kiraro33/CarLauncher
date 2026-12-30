@@ -95,6 +95,8 @@
     <string name="split_full">Full screen</string>
     <string name="set_reset">Reset all buttons</string>
     <string name="set_trip">Trip</string>
+    <string name="set_speed">Speed (GPS)</string>
+    <string name="set_fuel_none">Not sent by the car</string>
     <string name="set_compass">Compass</string>
     <string name="set_motion">Moving road and wheels</string>
     <string name="set_open">Open</string>
@@ -186,4 +188,6 @@
     <string name="dev_apps">Car apps of the unit</string>
     <string name="dev_copy">Copy</string>
     <string name="dev_copying">Copying</string>
+    <string name="about_altis">Altis 2014</string>
+    <string name="credits_altis">2014 Toyota Corolla E180 EU by Armored Wave on Sketchfab · CC BY 4.0 · changed</string>
 </resources>

@@ -1,7 +1,8 @@
-import bpy,math
+import bpy,json,math
 from mathutils import Vector,Matrix
 from bpy_extras.object_utils import world_to_camera_view
 S=bpy.context.scene; D=bpy.data; W,H=900,600
+CAR=json.loads(S.get("car","null")) # what a car of its own brings along, see altis.py; none for the HR-Vs
 def light(loc,to,size,power,col=(1,1,1),spec=1.0,rim=False):
     l=D.lights.new("a","AREA"); l.shape="RECTANGLE"; l.size,l.size_y=size; l.energy=power; l.color=col; l.specular_factor=spec
     o=D.objects.new("rim" if rim else "key",l); S.collection.objects.link(o); o.location=loc; o.rotation_euler=(Vector(to)-Vector(loc)).to_track_quat("-Z","Y").to_euler(); return o
@@ -18,6 +19,7 @@ def camera():
     c=D.cameras.new("c"); o=D.objects.new("c",c); S.collection.objects.link(o); S.camera=o
     loc,to=(-4.5,-7.5,1.55),(-.1,-.1,.45); c.lens=50; o.location=loc; o.rotation_euler=(Vector(to)-Vector(loc)).to_track_quat("-Z","Y").to_euler()
     S.render.resolution_x,S.render.resolution_y=W*2,H*2; bpy.context.view_layer.update()
+    if CAR: c.lens,c.shift_x,c.shift_y=CAR["camera"]; bpy.context.view_layer.update(); return o # the same camera, so the same road
     # fit: closed car from x 92 to 886, tyres down to 584
     P=[o_.matrix_world@v.co for o_ in D.objects if o_.type=="MESH" and not o_.hide_render for v in list(o_.data.vertices)[::7]]
     def ext():

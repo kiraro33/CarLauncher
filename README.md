@@ -10,7 +10,7 @@
 
 - ความเร็วจาก GPS, แผนที่, เพลงที่เล่นอยู่ (จำเพลงล่าสุดไว้หลังดับเครื่อง), อากาศ และฝุ่น PM2.5
 - กดนำทางแล้วแบ่งจอให้เอง Google Maps อยู่ข้างๆ หน้าของเรา
-- รถ 3 มิติ เลือกได้ 3 รุ่น (RS 2025, RS 2022, EL 2022) ใช้นิ้วหมุนดูได้รอบคัน ไฟหน้า ไฟเลี้ยว ประตู และพวงมาลัยขยับตามรถจริง (เฉพาะจอแพลตฟอร์ม SPD)
+- รถ 3 มิติ เลือกได้ 4 รุ่น (HR-V RS 2025, RS 2022, EL 2022 และ Altis 2014) ใช้นิ้วหมุนดูได้รอบคัน ไฟหน้า ไฟเลี้ยว ประตู และพวงมาลัยขยับตามรถจริง (เฉพาะจอแพลตฟอร์ม SPD)
 - ท้องฟ้าหลังรถและสีธีมเปลี่ยนตามเวลาพระอาทิตย์ขึ้นและตกจริง (เปิดได้ในตั้งค่า)
 - อัตราสิ้นเปลืองน้ำมันใต้ความเร็ว: เส้นคือตอนนี้ บนสเกล 0 ถึง 50 กม./ล. (ยาวกว่าคือประหยัดกว่า) ตัวเลขข้างรูปหัวจ่ายคือค่าเฉลี่ยจากรถ (เฉพาะจอแพลตฟอร์ม SPD ที่รถส่งค่านี้ ปิดได้ในตั้งค่า)
 - ประวัติทริป: เส้นทางและความเร็วทุกวินาที
@@ -95,4 +95,4 @@ powershell -ExecutionPolicy Bypass -File simulate.ps1
 
 แผนที่ © OpenStreetMap contributors, OpenMapTiles, OpenFreeMap · อากาศ Open-Meteo.com · ฝุ่น Air4Thai กรมควบคุมมลพิษ
 
-ภาพรถเรนเดอร์จากโมเดล 3D ["Honda Vezel e:HEV RS (HR-V)"](https://sketchfab.com/3d-models/honda-vezel-ehev-rs-hr-v-bf835b5a5e6f4b79a134db5156992cf0) โดย [Asadawut.Kaewma](https://sketchfab.com/Asadawut.Kaewma) และกระจังหน้า กันชนหน้า ไฟท้ายของรุ่นปี 2022 จาก ["2022 Honda HR-V e:Hev"](https://sketchfab.com/3d-models/2022-honda-hr-v-ehev-e9128a46adc34e5e995ab7e8ad36339c) โดย [tonielpro520](https://sketchfab.com/tonielpro520) บน Sketchfab ใช้ตามสัญญาอนุญาต [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) มีการดัดแปลง: สี ป้ายทะเบียน ห้องเครื่อง และประตูที่เปิดได้
+ภาพรถเรนเดอร์จากโมเดล 3D ["Honda Vezel e:HEV RS (HR-V)"](https://sketchfab.com/3d-models/honda-vezel-ehev-rs-hr-v-bf835b5a5e6f4b79a134db5156992cf0) โดย [Asadawut.Kaewma](https://sketchfab.com/Asadawut.Kaewma) และกระจังหน้า กันชนหน้า ไฟท้ายของรุ่นปี 2022 จาก ["2022 Honda HR-V e:Hev"](https://sketchfab.com/3d-models/2022-honda-hr-v-ehev-e9128a46adc34e5e995ab7e8ad36339c) โดย [tonielpro520](https://sketchfab.com/tonielpro520) และ ["2014 Toyota Corolla E180 EU (with interior)"](https://sketchfab.com/3d-models/2014-toyota-corolla-e180-eu-with-interior-36f95efb0585464cae43a25a3b3392e8) โดย [Armored Wave](https://sketchfab.com/armoredwave) บน Sketchfab ใช้ตามสัญญาอนุญาต [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) มีการดัดแปลง: สี ป้ายทะเบียน ห้องเครื่อง และประตูที่เปิดได้

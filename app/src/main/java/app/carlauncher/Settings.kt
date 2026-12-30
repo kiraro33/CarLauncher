@@ -71,8 +71,10 @@ fun SettingsSheet(section: Section, prefs: Prefs, accent: Accent, sky: Sky?, slo
                     Toggle(R.string.top_bar, !prefs.hideBar.on, accent) { prefs.hideBar.set(!it) }
                     Toggle(R.string.air, prefs.air, accent)
                     Toggle(R.string.set_trip, prefs.trip, accent)
-                    if (live.fuel != null) Toggle(R.string.set_fuel, prefs.fuel, accent)
+                    Toggle(R.string.set_speed, prefs.speed, accent)
                     Toggle(R.string.set_compass, prefs.compass, accent)
+                    if (live.fuel != null) Toggle(R.string.set_fuel, prefs.fuel, accent)
+                    else Item(R.string.set_fuel) { Txt(stringResource(R.string.set_fuel_none), 30, Dim) } // so that nobody looks for the switch
                     Toggle(R.string.set_motion, prefs.motion, accent)
                 }
                 Section.SYSTEM -> Group {
@@ -87,6 +89,7 @@ fun SettingsSheet(section: Section, prefs: Prefs, accent: Accent, sky: Sky?, slo
                     About("CarLauncher ${BuildConfig.VERSION_NAME}", "github.com/kiraro33/CarLauncher") { Update(accent) }
                     About(stringResource(R.string.about_car), stringResource(R.string.credits_car))
                     About(stringResource(R.string.about_car22), stringResource(R.string.credits_car22))
+                    About(stringResource(R.string.about_altis), stringResource(R.string.credits_altis))
                     About(stringResource(R.string.about_map), "© OpenStreetMap, OpenMapTiles, OpenFreeMap")
                     About(stringResource(R.string.about_weather), "Open-Meteo.com")
                     About(stringResource(R.string.air), stringResource(R.string.credits_air))

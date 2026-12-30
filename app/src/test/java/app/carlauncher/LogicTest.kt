@@ -73,6 +73,17 @@ class LogicTest {
         for (m in CarModel.entries - CarModel.RS25) {
             val own = index(m.key)
             assertEquals(own.keys.map { "$it.webp" }.toSet() + "index.txt", java.io.File(assets, m.key).list()!!.toSet())
+            if (m.whole) { // nothing of another car may be missing here, as nothing else steps in
+                for (side in 1..71) for (layer in listOf("body", "body_k", "edges", "shadow", "lamps")) assertTrue("${m.key} $side $layer", "%02d_$layer".format(side) in own)
+                assertTrue("${m.key}: only head-on no wheel turns", own.keys.count { it.endsWith("_wheels") } >= shared.keys.count { it.endsWith("_wheels") })
+                val doors = (Door.entries - Door.HOOD).flatMap { DOOR_ART.getValue(it) }
+                for (a in listOf(BODY, SHADOW, EDGES, FRONT_WHEEL, REAR_WHEEL, LOW, TURN_R, TURN_L, MIRROR_R) + doors) {
+                    assertTrue("${m.key} ${a.name}", a.name in own)
+                    if (a.black != 0) assertEquals("${a.name}_k", own[a.name], own["${a.name}_k"])
+                }
+                own.getValue(FRONT_WHEEL.name).let { val road = ground(0f, 0f); assertEquals(road.y, it.bottom.toFloat(), 12f) }
+                continue
+            }
             for (side in 0..71) assertTrue("${m.key} $side", own.keys.any { it.startsWith("%02d_body-".format(side)) })
             own.filterKeys { '-' in it }.forEach { (name, at) -> // a patch must lie inside the picture it goes into
                 val whole = shared[name.substringBefore('-')] ?: return@forEach

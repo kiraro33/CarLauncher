@@ -73,18 +73,20 @@ internal class Turntable(private val assets: AssetManager) {
         snapshotFlow { sideOf(angle.value) }.conflate().collect { n -> side = if (n == 0) null else kept[n] ?: load(n, paint, own).also { kept[n] = it } }
     }
 
+    private fun place(name: String, own: OwnParts) = own.place(name) ?: if (own.model.whole) null else places[name]
+
     private suspend fun load(number: Int, paint: Color, own: OwnParts) = coroutineScope {
         val prefix = "%02d_".format(number)
         Side(number, LAYERS.mapNotNull { layer ->
             val name = prefix + layer
-            val at = own.place(name) ?: places[name] ?: return@mapNotNull null
+            val at = place(name, own) ?: return@mapNotNull null
             async(Dispatchers.IO) { layer to (at to picture(name, at, paint, own)) }
         }.awaitAll().toMap())
     }
 
     private fun picture(name: String, at: IntRect, paint: Color, own: OwnParts): ImageBitmap {
         fun read(name: String, at: IntRect) = own.picture(name, at) { assets.picture("spin/$name") }
-        val black = places["${name}_k"]?.takeIf { paint != WHITE_PAINT } ?: return read(name, at).painted(null, paint)
+        val black = place("${name}_k", own)?.takeIf { paint != WHITE_PAINT } ?: return read(name, at).painted(null, paint)
         return read(name, at).painted(read("${name}_k", black), paint, black.left - at.left, black.top - at.top)
     }
 }

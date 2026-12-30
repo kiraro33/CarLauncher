@@ -1,7 +1,13 @@
 # copies the rendered pictures into the app and writes where each one goes. usage: install.py raw out repo
 import glob,json,os,shutil,sys
-raw,out,repo=sys.argv[1:4]; info={}
+raw,out,repo=sys.argv[1:4]; info={}; whole=sys.argv[4:] # with a name after them: a car of its own, all of it into the folder of that name
 for f in glob.glob(raw+"/info_*.json"): info.update(json.load(open(f)))
+if whole:
+    info.setdefault("car_body",[0,0,900,600]); info.setdefault("car_shadow",[0,0,900,600]); info.pop("ground",None)
+    info.update({n+"_k":info[n] for n in list(info) if n+"_k" not in info and os.path.exists(f"{out}/{n}_k.webp")}); to=f"{repo}/app/src/main/assets/{whole[0]}/"; shutil.rmtree(to,ignore_errors=True); os.makedirs(to)
+    own=sorted(n for n in info if not n.startswith("spin/00_")) # the usual view has pictures of its own
+    for n in own: shutil.copyfile(f"{out}/{n}.webp",to+n.removeprefix("spin/")+".webp")
+    open(to+"index.txt","w",newline="\n").write("".join(f"{n.removeprefix('spin/')} {' '.join(map(str,info[n]))}\n" for n in own)); sys.exit(print(whole[0],len(own),"pictures",sum(os.path.getsize(to+f) for f in os.listdir(to))//1024,"KB"))
 spin=sorted(n for n in info if n.startswith("spin/")) # the car from all sides, with a list of where each picture goes
 if spin:
     to=repo+"/app/src/main/assets/spin/"; os.makedirs(to,exist_ok=True)

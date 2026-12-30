@@ -77,6 +77,7 @@ class Prefs(context: Context) {
     val trip = Flag(sp, "show_trip")
     val fuel = Flag(sp, "show_fuel")
     val compass = Flag(sp, "show_compass")
+    val speed = Flag(sp, "show_speed")
     val motion = Flag(sp, "motion")
 
     /** Whether Maps opens in half the screen, and each button of the home screen. Up to 1.2.2 there was one switch, "split", for all; what it said still counts. */

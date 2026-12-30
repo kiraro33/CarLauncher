@@ -7,10 +7,16 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
 
-/** The HR-Vs to choose from. The pictures show the first; the others share its body and have only what differs, in a folder called [key]. */
-enum class CarModel(val key: String, val title: String) { RS25("rs25", "RS 2025"), RS22("rs22", "RS 2022"), EL22("el22", "EL 2022") }
+/**
+ * The cars to choose from. The pictures of the app show the first. The other HR-Vs share its body and have only what differs, in a folder
+ * called [key]; a car that is [whole] has all its pictures there, and what it lacks, like an engine under the bonnet, is not shown.
+ */
+enum class CarModel(val key: String, val title: String, val whole: Boolean = false) {
+    RS25("rs25", "HR-V RS 2025"), RS22("rs22", "HR-V RS 2022"), EL22("el22", "HR-V EL 2022"), ALTIS14("altis14", "Altis 2014", whole = true),
+}
 
 /** Where pictures go in the scene: a line for each, its name and its left, top, right and bottom edge. */
 internal fun places(lines: Sequence<String>) =
@@ -26,6 +32,9 @@ internal class OwnParts(private val assets: AssetManager, val model: CarModel) {
     private val patches by lazy { places.keys.filter { '-' in it }.groupBy { it.substringBefore('-') } }
 
     fun place(name: String) = places[name]
+
+    /** Where [art] goes for this model, null when it has no such picture. */
+    fun place(art: Art): IntRect? = if (model.whole) places[art.name] else IntRect(IntOffset(art.x, art.y), art.size)
 
     /** The picture [name] as this model has it: [shared] is that of the first model, which covers [at]. */
     fun picture(name: String, at: IntRect, shared: () -> Bitmap): Bitmap {

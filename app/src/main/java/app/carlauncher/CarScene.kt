@@ -50,9 +50,8 @@ internal class Art(val name: String, val id: Int, val x: Int, val y: Int, right:
 /** The names are those of the car service. Left and right are the driver's. */
 enum class Door(val key: String) { FL("frontLeft"), FR("frontRight"), RL("rearLeft"), RR("rearRight"), TRUNK("trunk"), HOOD("hood") }
 
-/** Pictures of each door on its way, and as many cut-outs beside them: what of the closed car has to go. The tailgate is electric and slow. */
-private val Door.steps get() = if (this == Door.TRUNK) 36 else 10
-private val Door.millis get() = if (this == Door.TRUNK) 3000 else 600
+/** Doors have pictures of their way, one under the other, and as many cut-outs beside them: what of the closed car has to go. Many are for a slow, electric one. */
+private val Shown.millis get() = if (rows > 10) 3000 else 600
 
 /** Wheel pictures cover the angle from one spoke to the next; after them comes the blur of a fast wheel. */
 private const val WHEEL_STEPS = 12
@@ -91,9 +90,12 @@ private val MARKS = listOf(.4f to -.5f, 1.9f to 2.0f, 2.7f to -.75f, 3.8f to .5f
 
 private fun Resources.load(id: Int): Bitmap = BitmapFactory.decodeResource(this, id, BitmapFactory.Options().apply { inScaled = false; inMutable = true })
 
-private fun Resources.picture(art: Art, paint: Color, own: OwnParts): ImageBitmap {
-    val at = IntRect(IntOffset(art.x, art.y), art.size)
-    return own.picture(art.name, at) { load(art.id) }.painted(if (art.black == 0 || paint == WHITE_PAINT) null else own.picture("${art.name}_k", at) { load(art.black) }, paint)
+/** An [Art] as one model has it: its place in the scene, and [rows] pictures under each other. */
+private class Shown(val at: IntRect, val picture: ImageBitmap) { val rows get() = picture.height / at.height }
+
+private fun Resources.picture(art: Art, paint: Color, own: OwnParts): Shown? {
+    val at = own.place(art) ?: return null
+    return Shown(at, own.picture(art.name, at) { load(art.id) }.painted(if (art.black == 0 || paint == WHITE_PAINT) null else own.picture("${art.name}_k", at) { load(art.black) }, paint))
 }
 
 /** This picture of a white car in another colour, with the help of the same in [black], which starts at [x], [y] of this one. */
@@ -137,10 +139,10 @@ fun CarScene(accent: Accent, lamps: Lamps?, doors: Set<Door>, steer: Float, kmh:
     val own = remember(model) { OwnParts(res.assets, model) }
     LaunchedEffect(paint, own) { table.follow(paint, own) }
     LaunchedEffect(doors.isEmpty()) { if (doors.isNotEmpty()) table.reset() }
-    var art by remember { mutableStateOf(emptyMap<Art, ImageBitmap>()) }
+    var art by remember { mutableStateOf(emptyMap<Art, Shown>()) }
     var shown by remember { mutableStateOf<CarModel?>(null) }
     LaunchedEffect(paint, own) {
-        suspend fun load(which: List<Art>) = withContext(Dispatchers.IO) { which.associateWith { res.picture(it, paint, own) } }
+        suspend fun load(which: List<Art>) = withContext(Dispatchers.IO) { which.mapNotNull { a -> res.picture(a, paint, own)?.let { a to it } }.toMap() }
         if (shown != model) { art = load(ALWAYS); shown = model } else {
             art = art + load(listOf(BODY)) // at once, as the colour may be on its way along the bar; the many pictures of the wheels when it rests
             delay(200)
@@ -176,12 +178,11 @@ fun CarScene(accent: Accent, lamps: Lamps?, doors: Set<Door>, steer: Float, kmh:
 
     // the door pictures are big, so only those of open doors are in memory
     val swings = Door.entries.associateWith { door ->
-        var pictures by remember { mutableStateOf<List<ImageBitmap>?>(null) }
-        val moved by animateFloatAsState(if (door in doors && pictures != null && table.side == null) 1f else 0f, tween(door.millis), label = door.key)
+        var pictures by remember { mutableStateOf<List<Shown>?>(null) }
+        val moved by animateFloatAsState(if (door in doors && pictures != null && table.side == null) 1f else 0f, tween(pictures?.first()?.millis ?: 600), label = door.key)
         val needed = door in doors || moved > 0
-        LaunchedEffect(needed, paint, own) { pictures = if (needed) withContext(Dispatchers.IO) { DOOR_ART.getValue(door).map { res.picture(it, paint, own) } } else null }
-        val step = ceil(moved * door.steps).toInt()
-        pictures?.takeIf { step > 0 }?.let { step to it }
+        LaunchedEffect(needed, paint, own) { pictures = if (needed) withContext(Dispatchers.IO) { DOOR_ART.getValue(door).mapNotNull { res.picture(it, paint, own) }.ifEmpty { null } } else null }
+        pictures?.let { p -> (ceil(moved * p[0].rows).toInt() to p).takeIf { it.first > 0 } }
     }
 
     val turned by animateFloatAsState(steer, tween(180, easing = LinearEasing), label = "steer")
@@ -194,8 +195,10 @@ fun CarScene(accent: Accent, lamps: Lamps?, doors: Set<Door>, steer: Float, kmh:
             withTransform({ scale(size.width / WIDTH, size.height / HEIGHT, Offset.Zero) }) {
                 table.side?.let { return@withTransform drawSide(it, room, accent, lamps, speed, road, blink) }
                 if (speed > 0) drawRoad(road, (speed / 4).coerceAtMost(1f), 0f)
-                fun show(a: Art, step: Int = 0, column: Int = 0, alpha: Float = 1f, blend: BlendMode = BlendMode.SrcOver, tint: ColorFilter? = null) =
-                    art[a]?.let { drawImage(it, IntOffset(column * a.size.width, step * a.size.height), a.size, IntOffset(a.x, a.y), a.size, alpha, colorFilter = tint, blendMode = blend) }
+                fun show(a: Art, step: Int = 0, column: Int = 0, alpha: Float = 1f, blend: BlendMode = BlendMode.SrcOver, tint: ColorFilter? = null) = art[a]?.run {
+                    // a signal that does not run has a single picture
+                    drawImage(picture, IntOffset(column * at.width, step.coerceAtMost(rows - 1) * at.height), at.size, at.topLeft, at.size, alpha, colorFilter = tint, blendMode = blend)
+                }
 
                 show(SHADOW)
                 val open = swings.values.any { it != null }
@@ -208,15 +211,14 @@ fun CarScene(accent: Accent, lamps: Lamps?, doors: Set<Door>, steer: Float, kmh:
                 show(REAR_WHEEL, (angle / SPOKE * WHEEL_STEPS).toInt().coerceAtMost(WHEEL_STEPS - 1))
                 if (blur > 0) show(REAR_WHEEL, WHEEL_STEPS, alpha = blur)
                 fun door(door: Door, picture: Int = 0) = swings[door]?.let { (step, pictures) ->
-                    val a = DOOR_ART.getValue(door)[picture]
-                    val from = IntOffset(0, (step - 1) * a.size.height)
-                    val to = IntOffset(a.x, a.y)
-                    drawImage(pictures[picture], from.copy(x = a.size.width), a.size, to, a.size, blendMode = BlendMode.DstOut)
-                    drawImage(pictures[picture], from, a.size, to, a.size, blendMode = BlendMode.Plus)
+                    val a = pictures[picture]
+                    val from = IntOffset(0, (step - 1) * a.at.height)
+                    drawImage(a.picture, from.copy(x = a.at.width), a.at.size, a.at.topLeft, a.at.size, blendMode = BlendMode.DstOut)
+                    drawImage(a.picture, from, a.at.size, a.at.topLeft, a.at.size, blendMode = BlendMode.Plus)
                 }
                 door(Door.TRUNK); door(Door.RL); door(Door.FL)
                 // behind a wide open front door another part of the rear one shows
-                if (swings[Door.FR]?.first == Door.FR.steps) { door(Door.FR); door(Door.RR, 1) } else { door(Door.RR); door(Door.FR) }
+                if (swings[Door.FR]?.let { (step, p) -> step == p[0].rows } == true) { door(Door.FR); door(Door.RR, 1) } else { door(Door.RR); door(Door.FR) }
                 // the right front wheel stands before its open door, so it comes after it
                 if (row != STRAIGHT) for ((wheel, cut) in listOf(LEFT_WHEEL to 1, FRONT_WHEEL to FRONT_STEPS + 1)) {
                     show(wheel, row, cut, blend = BlendMode.DstOut)

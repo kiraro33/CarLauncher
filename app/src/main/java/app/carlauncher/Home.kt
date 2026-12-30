@@ -75,7 +75,7 @@ fun Home(accent: Accent, drive: Drive, media: Media, status: Status, air: Air, t
         if (prefs.compass.on) drive.heading?.let { Compass(it, accent, Modifier.align(Alignment.TopEnd).padding(top = top + 236.dp, end = 64.dp)) }
         val shown = fuel.takeIf { prefs.fuel.on }
         Column(Modifier.align(Alignment.BottomEnd).padding(end = 64.dp, bottom = if (shown == null) 292.dp else 284.dp), horizontalAlignment = Alignment.End) {
-            Speed(drive, act.allowLocation, Modifier)
+            if (prefs.speed.on) Speed(drive, act.allowLocation, Modifier)
             if (shown != null) FuelUse(shown, accent)
         }
         Bar(slots, act, Modifier.align(Alignment.BottomCenter).padding(start = 48.dp, end = 48.dp, bottom = 44.dp))
@@ -88,7 +88,7 @@ fun HalfHome(accent: Accent, drive: Drive, media: Media, trip: Trip?, lamps: Lam
     Box(Modifier.fillMaxSize()) {
         CarScene(accent, lamps, doors, steer, { if (prefs.motion.on) kmhNow(drive.location) else 0 }, prefs.model, prefs.paint, Modifier.align(Alignment.BottomCenter).padding(bottom = 413.dp), room = -40..940)
         if (prefs.trip.on) Box(Modifier.padding(start = 48.dp, top = 8.dp)) { TripCard(trip, act, pressable = false) } // the history would be too small to read here
-        Speed(drive, act.allowLocation, Modifier.align(Alignment.TopEnd).padding(top = 24.dp, end = 48.dp))
+        if (prefs.speed.on) Speed(drive, act.allowLocation, Modifier.align(Alignment.TopEnd).padding(top = 24.dp, end = 48.dp))
         Column(Modifier.align(Alignment.BottomCenter).padding(start = 48.dp, end = 48.dp, bottom = 44.dp), Arrangement.spacedBy(24.dp)) {
             media.now?.let { MusicStrip(it, media, accent, act.openPlayer) }
             Row(Modifier.height(192.dp), Arrangement.spacedBy(16.dp)) {

@@ -45,6 +45,7 @@ def changed(f,b):
     return np.clip(blur(grow(m,2),1),0,1)
 def swing(name,part,steps=10,**fixed):
     global AREA; AREA=NEAR.get(part)
+    if CAR and AREA: a=AREA; AREA=(max(0,a[0]-60),max(0,a[1]-60),min(W,a[2]+60),min(H,a[3]+60))
     op(**fixed); b=render(); fr=[]
     for i in range(1,steps+1):
         op(**fixed,**{part:i/steps}); f=render(); fr.append((f,changed(f,b),black()))
@@ -53,6 +54,8 @@ def swing(name,part,steps=10,**fixed):
         m=m[y0:y1,x0:x1,None]; s=slice(i*(y1-y0),(i+1)*(y1-y0)); sheet[s,:w]=straight(f[y0:y1,x0:x1]*m); sheet[s,w:,3:]=m; dim[s]=opaque(k[y0:y1,x0:x1]*(m>0))
     name=mine(name)
     save(name,sheet,88); save(name+"_k",dim,84); info[name]=[int(v) for v in (x0,y0,x1,y1)]; AREA=None; op()
+def together(*keys): # all lamps of a car of its own that are listed under these names
+    u=[emit([n],c,p) for k in keys for n,c,p in CAR[k]]; a=render(True)[...,:3]; [f() for f in u]; return np.maximum(0,a-.002)
 def lit(names,col,power,cx=None,mirror=False):
     u=emit(names,col,power); a=render(True)[...,:3]; u(); return np.maximum(0,a-night-.002)
 def tone(a): return np.clip(a/np.maximum(1,a.max(2,keepdims=True)),0,1)**(1/2.2)
@@ -93,19 +96,24 @@ if "body" in parts:
 amber,cool=(1,.30,.01),(.86,.93,1); strip={"r":["polySurface100"],"l":["Object079"]}; mirror={"r":["Object049"],"l":["GN_PARTS_v02_VEZEL_RS_Parts_shell_101.001"]}
 low=["Plane001","shell_0_17","shell_0_023"]; chrome=["shell_111_chrome","shell_118_chrome","shell_113_chrome","shell_120_chrome"]
 def glow(a,k=.9): return rim(28)*tone(a+blur(a,3)*k*.35+blur(a,14)*k*.35)
-if "light" in parts:
+if "light" in parts and CAR: # its turn signals are single lamps: they blink, and do not run
+    dark(); additive("lamp_low",glow(together("low"),.4))
+    for s in "rl": additive("lamp_turn_"+s,glow(together(s),1.2)); additive("lamp_mirror_"+s,glow(together("mirror_"+s),1.2))
+elif "light" in parts:
     dark(); night=render(True)[...,:3]; print("NIGHT",night.max())
     for s in "rl":
         additive("lamp_strip_"+s,glow(lit(strip[s],cool,2.2))); running("lamp_turn_"+s,lit(strip[s],amber,2.6),-1 if s=="r" else 1,1.2)
         additive("lamp_mirror_"+s,glow(lit(mirror[s],amber,4),1.2))
     additive("lamp_low",glow(lit(low,cool,2)+lit(chrome,cool,.5),.4))
 def edges(): # only reflections, so the paint keeps its colour and just the edges take the accent
+    if CAR: p=D.materials["pearl"].node_tree.nodes["Principled BSDF"].inputs; p["Coat Roughness"].default_value=.22; p["Roughness"].default_value=.42 # a coarse mesh shows crooked lines otherwise
     dark(True)
     for a in (((-3.5,7,3.0),(0,1,.8),(5,.8),300),((6.5,2.5,2.2),(0,0,.8),(5,.6),320),((0,2.5,4.5),(0,.5,1),(1.2,4),60),((-6,-2.5,-.2),(0,-.3,.1),(6,.2),70)): light(*a,rim=True).data.diffuse_factor=0
     for m in D.materials:
         if m.name in("windows_glass","widowsglass_int"): m.node_tree.nodes["Principled BSDF"].inputs["Specular IOR Level"].default_value=0
 if "accent" in parts:
-    edges(); a=render(True); g=a[...,:3].mean(2,keepdims=True); g=g*np.clip(np.hypot((xx-525)/75,(yy-445)/62)*1.6-.9,0,1)[...,None]; # a crooked reflection on the bumper
+    edges(); a=render(True); g=a[...,:3].mean(2,keepdims=True)
+    if not CAR: g=g*np.clip(np.hypot((xx-525)/75,(yy-445)/62)*1.6-.9,0,1)[...,None]; # a crooked reflection on the bumper
     additive("car_accent",np.repeat(np.clip(g,0,1)**.9*.85,3,2)) # not brightened, so the paint stays white
 def shade():
     S.render.engine="CYCLES"; S.cycles.samples=96; S.cycles.use_denoising=True; S.cycles.max_bounces=2; S.render.resolution_percentage=100
@@ -122,10 +130,11 @@ def steer(rows,left=False):
     """the front wheels at every steering angle: for the right one every picture of a turn, the blur and the cut-out"""
     global AREA; H_=D.objects; arm={}
     for side,x in (("R",-.76),("L",.76)):
-        e=D.objects.new("H_S"+side,None); S.collection.objects.link(e); e.location=(x,-1.2836,.0732); arm[side]=e
+        e=D.objects.new("H_S"+side,None); S.collection.objects.link(e); e.location=H_["H_WF"+side].location if CAR else (x,-1.2836,.0732); arm[side]=e
     vl.update()
     for o in list(D.objects): # brake disc and caliper turn along, but do not spin
         if o.type!="MESH" or o.parent: continue
+        if o.get("arm"): e=arm[o["arm"]]; o.parent=e; o.matrix_parent_inverse=e.matrix_world.inverted(); continue
         c=[Vector(v) for v in o.bound_box]; lo=[min(v[i] for v in c) for i in range(3)]; hi=[max(v[i] for v in c) for i in range(3)]
         if lo[1]>-1.55 and hi[1]<-1.05 and hi[2]<.3 and lo[2]>-.12 and (lo[0]>.7 or hi[0]<-.7):
             e=arm["L" if lo[0]>0 else "R"]; o.parent=e; o.matrix_parent_inverse=e.matrix_world.inverted(); print("ARM",o.name)
@@ -148,14 +157,16 @@ if "wheels" in parts:
     for f in __import__("glob").glob(f"{raw}/{V or ''}steer_*.npz"): right.update(np.load(f))
     for n,got,(ax,ay,bx,by),(fx,tx),cols in (("wheel_front",right,(330,370,800,600),(330,600),9),("wheel_left",dict(np.load(f"{raw}/{V or ''}left.npz")),(620,440,890,600),(620,890),1)):
         def full(a): o=np.zeros((H,W)+a.shape[2:],np.float32); o[ay:by,ax:bx]=a; o[:,:fx]=0; o[:,tx:]=0; return o
-        ms=[full(got[f"m{k}"]) for k in range(17)]; x0,y0,x1,y1=place.get(n) or crop(np.maximum.reduce(ms),1); w,h=x1-x0,y1-y0; sheet=np.zeros((h*17,w*(cols+1),4),np.float32); dim=np.zeros((h*17,w*cols,4),np.float32)
+        ms=[full(got[f"m{k}"]) for k in range(17)]
+        if np.max(ms)<.01: print("UNSEEN",n); continue # a low car hides its other front wheel
+        x0,y0,x1,y1=place.get(n) or crop(np.maximum.reduce(ms),1); w,h=x1-x0,y1-y0; sheet=np.zeros((h*17,w*(cols+1),4),np.float32); dim=np.zeros((h*17,w*cols,4),np.float32)
         for k in range(17):
             mk=ms[k][y0:y1,x0:x1,None]
             for c in range(cols): sheet[k*h:(k+1)*h,c*w:(c+1)*w]=straight(full(got[f"f{k}"][c].astype(np.float32))[y0:y1,x0:x1]*mk); dim[k*h:(k+1)*h,c*w:(c+1)*w]=opaque(full(got[f"k{k}"][c].astype(np.float32))[y0:y1,x0:x1]*(mk>0))
             sheet[k*h:(k+1)*h,cols*w:,3:]=mk
         n=mine(n); save(n,sheet,86); save(n+"_k",dim,82); info[n]=[int(v) for v in (x0,y0,x1,y1)]
 for p in parts:
-    if p in("FR","FL","RR","RL","HOOD","TRUNK"): swing("door_"+p.lower(),p,36 if p=="TRUNK" else 10)
+    if p in("FR","FL","RR","RL","HOOD","TRUNK"): swing("door_"+p.lower(),p,36 if p=="TRUNK" and not CAR else 10)
 if "RR2" in parts: swing("door_rr2","RR",FR=1)
 def turntable(): # a wider picture, as from the side the car is longer. Gives what turns the car to one of the 72 sides
     global W,off,yy,xx; wide=1120; k=W/wide; cam.data.lens*=k; cam.data.shift_x*=k; cam.data.shift_y*=k; off=(wide-W)//2; W=wide; S.render.resolution_x=W*2; yy,xx=np.mgrid[:H,:W].astype(np.float32)
@@ -173,6 +184,10 @@ def spin(name,i,a,q,m=None,half=False,of="spin"): # cut to what is there
     m=a.max(2) if m is None else m
     if m.max()>=.03: cut(f"{of}/{i:02d}_{name}",a,q,crop(m*(m>.02)),half)
 def lamps(i,of,red,back): # head and tail lamps, then the turn signals of each side. The names and strengths at the back depend on the model
+    if CAR:
+        spin("lamps",i,glow(together("low","tail"),.7),84,of=of)
+        for s in "rl": spin("turn_"+s,i,glow(together(s,"mirror_"+s,"back_"+s),1.2),84,of=of)
+        return
     lit=lambda *u: (np.maximum(0,render(True)[...,:3]-.002),[f() for f in u])[0]
     spin("lamps",i,glow(lit(emit(strip["r"]+strip["l"],cool,2.2),emit(low,cool,2),emit(chrome,cool,.5),emit(red[0],(1,.012,.008),red[1])),.7),84,of=of)
     for s,x in (("r",-1),("l",1)):
