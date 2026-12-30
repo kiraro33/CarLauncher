@@ -121,6 +121,9 @@ fun Activity.openBeside(app: AppEntry, split: Boolean): Boolean {
     return split && canShare(app) && takeLeftHalf()
 }
 
+/** Whether [app] can be opened beside our screen at all. */
+fun Context.splits(app: AppEntry) = canSplit && jobOf(app) != CAMERA_360 && canShare(app)
+
 /** Not every app can be half a screen wide; Android would hide one that cannot. It tells only in the text meant for developers. */
 private fun Context.canShare(app: AppEntry): Boolean = runCatching {
     val told = StringBuilder()

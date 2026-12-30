@@ -26,6 +26,7 @@ import androidx.compose.ui.unit.dp
 enum class Section(val icon: ImageVector, val title: Int) {
     LOOK(Icons.Palette, R.string.set_look), BUTTONS(Icons.AllApps, R.string.set_buttons), SCREEN(Icons.Screen, R.string.set_screen),
     SYSTEM(Icons.Settings, R.string.set_system), ABOUT(Icons.Info, R.string.set_about),
+    DEVELOPER(Icons.Code, R.string.set_developer),
 }
 
 /** What Android has allowed so far. */
@@ -41,6 +42,7 @@ class SettingsActions(
     val setHome: (Boolean) -> Unit,
     val openItself: () -> Unit,
     val unitSettings: () -> Unit,
+    val message: (Int, String?) -> Unit,
     val close: () -> Unit,
 )
 
@@ -57,7 +59,7 @@ fun SettingsSheet(section: Section, prefs: Prefs, accent: Accent, sky: Sky?, slo
                     ) {
                         Glyph(s.icon, null, 48, if (on) accent.color else Dim)
                         Txt(stringResource(s.title), 34, if (on) Ink else Dim, Modifier.weight(1f), bold = on)
-                        if (s == Section.SYSTEM && !(allowed.location && allowed.music) || s == Section.ABOUT && Updates.waiting) Dot()
+                        if (s == Section.SYSTEM && !(allowed.location && allowed.music) || s == Section.ABOUT && Updates.waiting || s == Section.DEVELOPER && CarValues.get(LocalContext.current).recording) Dot()
                     }
                 }
             }
@@ -70,6 +72,7 @@ fun SettingsSheet(section: Section, prefs: Prefs, accent: Accent, sky: Sky?, slo
                     Toggle(R.string.air, prefs.air, accent)
                     Toggle(R.string.set_trip, prefs.trip, accent)
                     if (live.fuel != null) Toggle(R.string.set_fuel, prefs.fuel, accent)
+                    Toggle(R.string.set_compass, prefs.compass, accent)
                     Toggle(R.string.set_motion, prefs.motion, accent)
                 }
                 Section.SYSTEM -> Group {
@@ -88,6 +91,7 @@ fun SettingsSheet(section: Section, prefs: Prefs, accent: Accent, sky: Sky?, slo
                     About(stringResource(R.string.about_weather), "Open-Meteo.com")
                     About(stringResource(R.string.air), stringResource(R.string.credits_air))
                 }
+                Section.DEVELOPER -> Developer(accent, act.message)
             }
         }
     }
@@ -100,7 +104,7 @@ private fun Look(prefs: Prefs, live: CarLive, accent: Accent, sky: Sky?) = Colum
         CompositionLocalProvider(LocalDensity provides Density(density.density * .92f, 1f)) { // the picture is a little higher than its place here
             Box(Modifier.fillMaxSize(), Alignment.BottomCenter) {
                 Studio(accent.color, sky, middle = 775, up = -235, glow = prefs.glow)
-                CarScene(accent, live.lamps, live.doors, live.steer, null, prefs.model, prefs.paint, Modifier.offset(y = 12.dp))
+                CarScene(accent, live.lamps, live.doors, live.steer, { 0 }, prefs.model, prefs.paint, Modifier.offset(y = 12.dp))
             }
         }
         Column(Modifier.align(Alignment.CenterStart).padding(start = 32.dp), Arrangement.spacedBy(16.dp)) {
@@ -137,17 +141,33 @@ private fun Look(prefs: Prefs, live: CarLive, accent: Accent, sky: Sky?) = Colum
 
 @Composable
 private fun Buttons(prefs: Prefs, slots: Map<String, Button>, accent: Accent, act: SettingsActions) = Column(Modifier.fillMaxSize(), Arrangement.spacedBy(24.dp)) {
-    @Composable fun bar(title: Int, bar: List<Slot>) = Column(Modifier.fillMaxWidth().card().padding(32.dp), Arrangement.spacedBy(24.dp)) {
+    val context = LocalContext.current
+    @Composable fun bar(title: Int, bar: List<Slot>, below: @Composable () -> Unit = {}) = Column(Modifier.fillMaxWidth().card().padding(horizontal = 32.dp, vertical = 28.dp), Arrangement.spacedBy(20.dp)) {
         Heading(title, null)
-        Row(Modifier.height(192.dp), Arrangement.spacedBy(16.dp)) {
+        Row(Modifier.height(168.dp), Arrangement.spacedBy(16.dp)) {
             bar.forEach { SlotTile(it, slots, Tile, act.changeSlot, act.changeSlot) }
             repeat(BAR_SLOTS.size - bar.size) { Spacer(Modifier.weight(1f)) }
         }
+        below()
     }
-    bar(R.string.home_screen, BAR_SLOTS)
+    bar(R.string.home_screen, BAR_SLOTS) {
+        Row(Modifier.height(112.dp), Arrangement.spacedBy(16.dp)) {
+            BAR_SLOTS.forEach { s ->
+                val button = slots.getValue(s.id)
+                val able = remember(button.app) { button.app?.let(context::splits) == true }
+                val flag = prefs.splits.getValue(s.id)
+                Column(Modifier.weight(1f).fillMaxHeight().then(if (able) Modifier.tap(24) { flag.set(!flag.on) } else Modifier), Arrangement.spacedBy(4.dp, Alignment.CenterVertically), Alignment.CenterHorizontally) {
+                    if (able) Switch(flag.on, accent)
+                    if (!button.empty) Txt(stringResource(if (able && flag.on) R.string.split_half else R.string.split_full), 26, Dim)
+                }
+            }
+        }
+    }
     bar(R.string.set_half, HALF_SLOTS)
-    Toggle(R.string.set_split, prefs.split, accent)
-    Row(horizontalArrangement = Arrangement.End, modifier = Modifier.fillMaxWidth()) { Pill(stringResource(R.string.set_reset), onClick = act.resetSlots) }
+    Row(horizontalArrangement = Arrangement.spacedBy(24.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.weight(1f)) { Toggle(R.string.set_split_maps, prefs.splitMaps, accent) }
+        Pill(stringResource(R.string.set_reset), onClick = act.resetSlots)
+    }
 }
 
 @Composable
@@ -155,7 +175,7 @@ private fun Group(content: @Composable ColumnScope.() -> Unit) = Column(Modifier
 
 /** One line: what it is on the left, its switch or button on the right, where the driver sits. */
 @Composable
-private fun Item(label: Int, press: Modifier = Modifier, control: @Composable RowScope.() -> Unit) =
+internal fun Item(label: Int, press: Modifier = Modifier, control: @Composable RowScope.() -> Unit) =
     Row(Modifier.fillMaxWidth().height(132.dp).card(32).then(press).padding(horizontal = 36.dp), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) {
         Txt(stringResource(label), 34, modifier = Modifier.weight(1f))
         control()
@@ -167,10 +187,14 @@ private fun Toggle(label: Int, flag: Flag, accent: Accent) = Toggle(label, flag.
 /** The whole line can be pressed, not only the switch. */
 @Composable
 private fun Toggle(label: Int, on: Boolean, accent: Accent, set: (Boolean) -> Unit) = Item(label, Modifier.tap(32) { set(!on) }) {
+    Switch(on, accent)
+}
+
+@Composable
+private fun Switch(on: Boolean, accent: Accent) =
     Box(Modifier.size(124.dp, 68.dp).background(if (on) accent.color else Color(0xFF3A3D46), CircleShape).padding(7.dp), if (on) Alignment.CenterEnd else Alignment.CenterStart) {
         Box(Modifier.size(54.dp).background(if (on) accent.on else Ink, CircleShape))
     }
-}
 
 @Composable
 private fun Permission(label: Int, granted: Boolean, accent: Accent, allow: () -> Unit) = Item(label) {

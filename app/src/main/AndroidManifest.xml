@@ -21,6 +21,10 @@
         </intent>
         <!-- the car service of SPD head units, asked whether the car is in reverse -->
         <package android:name="com.spd.carinfo" />
+        <!-- the settings apps of the unit, which the developer page can copy -->
+        <package android:name="com.spd.setting" />
+        <package android:name="com.spd.spdsettings" />
+        <package android:name="com.spd.iot" />
     </queries>
 
     <!-- to open our home screen after the car starts, over the one that came with the head unit -->

@@ -27,6 +27,7 @@ class App : Application() {
             override fun onReceive(c: Context, i: Intent) = CarStart.check(c, "screen on")
         }, IntentFilter(Intent.ACTION_SCREEN_ON))
         CarStart.check(this, "process")
+        CarValues.get(this) // goes on with a recording, if there is one
     }
 }
 

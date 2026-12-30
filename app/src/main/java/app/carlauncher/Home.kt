@@ -1,5 +1,6 @@
 package app.carlauncher
 
+import android.os.SystemClock
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.*
@@ -14,6 +15,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
@@ -22,10 +24,16 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.ceil
+import kotlin.math.floor
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
@@ -54,7 +62,7 @@ class HomeActions(
 fun Home(accent: Accent, drive: Drive, media: Media, status: Status, air: Air, trip: Trip?, lamps: Lamps?, doors: Set<Door>, steer: Float, fuel: Fuel?, prefs: Prefs, barShown: Boolean, slots: Map<String, Button>, act: HomeActions) {
     val top = if (barShown) 8.dp else 44.dp // without the bar the cards need their own margin from the screen edge
     Box(Modifier.fillMaxSize()) {
-        CarScene(accent, lamps, doors, steer, drive.location.takeIf { prefs.motion.on }, prefs.model, prefs.paint, Modifier.align(Alignment.BottomStart).padding(start = 670.dp, bottom = 300.dp), room = 4..915) // up to a speed of three digits
+        CarScene(accent, lamps, doors, steer, { if (prefs.motion.on) kmhNow(drive.location) else 0 }, prefs.model, prefs.paint, Modifier.align(Alignment.BottomStart).padding(start = 670.dp, bottom = 300.dp), room = 4..915) // up to a speed of three digits
         Column(Modifier.padding(start = 48.dp, top = top, bottom = 260.dp).width(620.dp).fillMaxHeight(), Arrangement.spacedBy(24.dp)) {
             MapPanel(drive, accent, act.openMaps, Modifier.weight(1f))
             Music(media, accent, act)
@@ -64,6 +72,7 @@ fun Home(accent: Accent, drive: Drive, media: Media, status: Status, air: Air, t
             if (prefs.trip.on) TripCard(trip, act)
         }
         Clock(drive.weather, status, barShown, Modifier.align(Alignment.TopEnd).padding(top = top, end = 64.dp))
+        if (prefs.compass.on) drive.heading?.let { Compass(it, accent, Modifier.align(Alignment.TopEnd).padding(top = top + 236.dp, end = 64.dp)) }
         val shown = fuel.takeIf { prefs.fuel.on }
         Column(Modifier.align(Alignment.BottomEnd).padding(end = 64.dp, bottom = if (shown == null) 292.dp else 284.dp), horizontalAlignment = Alignment.End) {
             Speed(drive, act.allowLocation, Modifier)
@@ -77,7 +86,7 @@ fun Home(accent: Accent, drive: Drive, media: Media, status: Status, air: Air, t
 @Composable
 fun HalfHome(accent: Accent, drive: Drive, media: Media, trip: Trip?, lamps: Lamps?, doors: Set<Door>, steer: Float, prefs: Prefs, slots: Map<String, Button>, act: HomeActions) {
     Box(Modifier.fillMaxSize()) {
-        CarScene(accent, lamps, doors, steer, drive.location.takeIf { prefs.motion.on }, prefs.model, prefs.paint, Modifier.align(Alignment.BottomCenter).padding(bottom = 413.dp), room = -40..940)
+        CarScene(accent, lamps, doors, steer, { if (prefs.motion.on) kmhNow(drive.location) else 0 }, prefs.model, prefs.paint, Modifier.align(Alignment.BottomCenter).padding(bottom = 413.dp), room = -40..940)
         if (prefs.trip.on) Box(Modifier.padding(start = 48.dp, top = 8.dp)) { TripCard(trip, act, pressable = false) } // the history would be too small to read here
         Speed(drive, act.allowLocation, Modifier.align(Alignment.TopEnd).padding(top = 24.dp, end = 48.dp))
         Column(Modifier.align(Alignment.BottomCenter).padding(start = 48.dp, end = 48.dp, bottom = 44.dp), Arrangement.spacedBy(24.dp)) {
@@ -177,14 +186,40 @@ private fun Speed(drive: Drive, allow: () -> Unit, modifier: Modifier) {
     // re-check while parked in a tunnel or garage, when no new fixes arrive
     var tick by remember { mutableIntStateOf(0) }
     LaunchedEffect(Unit) { while (true) { delay(1_000); tick++ } }
-    val kmh = remember(l, tick) { l?.let { speedKmh(it.speed, it.hasSpeed(), ageMs(it)) } }
+    val kmh = remember(l, tick) { kmhNow(l) }
     Column(modifier, horizontalAlignment = Alignment.End) {
         if (kmh != null) BasicText(kmh.toString(), style = TextStyle(color = Ink, fontSize = 240.sp, lineHeight = 220.sp, fontFamily = Digits))
         when {
             !drive.ready -> Pill(stringResource(R.string.gps_off), onClick = allow)
-            kmh == null -> Txt(stringResource(R.string.gps_wait), 32, Dim)
-            else -> Txt(stringResource(R.string.kmh), 40, Dim)
+            // after a minute without signal nothing at all: the dashboard has a speed too
+            kmh == null -> if (remember(l, tick) { SystemClock.elapsedRealtime() - drive.speedAt < 60_000 }) Txt(stringResource(R.string.gps_wait), 32, Dim)
+            else -> Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Txt(stringResource(R.string.kmh), 40, Dim, Modifier.alignByBaseline())
+                Txt("(GPS)", 26, Dim, Modifier.alignByBaseline()) // a little less than the dashboard shows
+            }
         }
+    }
+}
+
+/** The half of the horizon in front of the car, fading to both sides. It only moves when the car turns. */
+@Composable
+private fun Compass(heading: Float, accent: Accent, modifier: Modifier) {
+    var aim by remember { mutableFloatStateOf(heading) }
+    LaunchedEffect(heading) { aim = turnTo(aim, heading) }
+    val at by animateFloatAsState(aim, tween(900), label = "compass")
+    val density = LocalDensity.current
+    val measurer = rememberTextMeasurer()
+    val letters = remember(density) { listOf("N", "E", "S", "W").map { measurer.measure(it, TextStyle(color = Ink, fontSize = 32.sp, fontWeight = FontWeight.SemiBold), density = density) } }
+    Canvas(modifier.size(356.dp, 60.dp)) {
+        val middle = 20.dp.toPx()
+        for (step in ceil((at - 90) / 22.5f).toInt()..floor((at + 90) / 22.5f).toInt()) {
+            val away = (step * 22.5f - at) / 90 // -1 to 1 across the bar
+            val x = size.width / 2 * (1 + away)
+            val strength = 1 - away * away
+            if (step % 4 == 0) letters[(step / 4).mod(4)].let { drawText(it, topLeft = Offset(x - it.size.width / 2f, middle - it.size.height / 2f), alpha = strength) }
+            else drawCircle(Dim, 2.5.dp.toPx(), Offset(x, middle), alpha = strength * .7f)
+        }
+        drawRoundRect(accent.color, Offset(size.width / 2 - 14.dp.toPx(), 52.dp.toPx()), Size(28.dp.toPx(), 5.dp.toPx()), CornerRadius(3.dp.toPx()))
     }
 }
 

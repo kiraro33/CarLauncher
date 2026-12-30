@@ -21,16 +21,16 @@ private const val PACKAGE = "com.spd.carinfo"
 private const val GET_INT = 9 // the calls that change something in the car have other numbers, and none is ever made here
 private const val GET_FLOAT = 10
 private const val GET_BUNDLE = 12
-private const val REVERSE = 140011
-private const val DOORS = 50001
-private const val TURN = 140058 // 0 off, 1 left, 2 right, 3 both
+internal const val REVERSE = 140011
+internal const val DOORS = 50001
+internal const val TURN = 140058 // 0 off, 1 left, 2 right, 3 both
 internal const val TURN_LEFT = 1
 internal const val TURN_RIGHT = 2
-private const val LIGHTS = 140059
-private const val FUEL_NOW = 100002
-private const val FUEL_AVERAGE = 100003
-private const val ENERGY = 160003
-private const val STEERING = 140057 // degrees of the steering wheel divided by 540, positive to the right
+internal const val LIGHTS = 140059
+internal const val FUEL_NOW = 100002
+internal const val FUEL_AVERAGE = 100003
+internal const val ENERGY = 160003
+internal const val STEERING = 140057 // degrees of the steering wheel divided by 540, positive to the right
 
 /** What the car says about its lamps and gear. Its CAN box sends nothing about high beam, fog lamps or brake: a raw log showed none. */
 data class Lamps(val on: Boolean, val left: Boolean, val right: Boolean, val reverse: Boolean)
@@ -114,6 +114,32 @@ class CarData(private val context: Context) {
     }
 
     fun steering(): Float = call(GET_FLOAT, STEERING) { it.readFloat() } ?: 0f
+
+    val connected get() = service != null
+
+    private val kinds = HashMap<Int, Int>()
+
+    /** Any value, whatever its kind, by the names of its parts. Null when the service has none. */
+    fun anything(what: Int): Map<String, Any?>? {
+        for (kind in kinds[what]?.let(::listOf) ?: listOf(GET_INT, GET_FLOAT, GET_BUNDLE)) {
+            val found = when (kind) {
+                GET_INT -> getInt(what)?.let { mapOf("" to it) }
+                GET_FLOAT -> call(GET_FLOAT, what) { it.readFloat() }?.let { mapOf("" to it) }
+                else -> getBundle(what)?.let { b -> @Suppress("DEPRECATION") b.keySet().associateWith { comparable(b.get(it)) } } // the parts are of different types
+            }
+            if (found != null) return found.also { kinds[what] = kind }
+        }
+        return null
+    }
+
+    /** Two arrays are never equal, two lists with the same numbers are. */
+    private fun comparable(value: Any?) = when (value) {
+        is IntArray -> value.toList()
+        is FloatArray -> value.toList()
+        is ByteArray -> value.toList()
+        is Array<*> -> value.toList()
+        else -> value
+    }
 
     private fun getInt(what: Int) = call(GET_INT, what) { it.readInt() }
     private fun getBundle(what: Int) = call(GET_BUNDLE, what) { if (it.readInt() != 0) Bundle.CREATOR.createFromParcel(it) else null }

@@ -204,6 +204,29 @@ class LogicTest {
         assertFalse("engine drives", moves("engineWheel"))
     }
 
+    @Test fun compassTurnsTheShortWay() {
+        assertEquals(370f, turnTo(350f, 10f), .01f)
+        assertEquals(-10f, turnTo(10f, 350f), .01f)
+        assertEquals("after a full round", 725f, turnTo(715f, 5f), .01f)
+    }
+
+    @Test fun recordingHoldsNothingPrivate() {
+        assertTrue(aboutCar("SETTING_CANBOX_VERSION"))
+        assertFalse(aboutCar("SPD_PASSWORD_DEVELOPER_MODE"))
+        assertFalse(aboutCar("device_name"))
+    }
+
+    @Test fun carValuesAreShownInOneLine() {
+        assertEquals("4", plain(mapOf("" to 4)))
+        assertNull("nothing said", plain(mapOf("value" to listOf(0, 0), "text" to null, "on" to false)))
+        assertEquals("20.9 km/l", plain(mapOf("value" to 20.9f, "unit" to 1), fuel = true))
+        assertNull("a unit alone is no value", plain(mapOf("value" to 0f, "unit" to 1), fuel = true))
+        assertNull(plain(mapOf("value" to -1f, "unit" to 1), fuel = true))
+        assertEquals("681.2 508.3", plain(mapOf("record" to listOf(681.2f, 508.30002f))))
+        assertEquals("enable 1", plain(mapOf("enable" to 1, "value" to listOf(0, 0))))
+        assertEquals("a 1 · b 2", plain(linkedMapOf("a" to 1, "b" to 2)))
+    }
+
     @Test fun newerVersionIsFoundNumberByNumber() {
         assertTrue(isNewer("1.0", "0.9.3"))
         assertTrue(isNewer("1.10", "1.9"))

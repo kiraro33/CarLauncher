@@ -221,7 +221,7 @@ open class MainActivity : ComponentActivity() {
             when {
                 loaded == null -> pending = s
                 slots.getValue(s.id).empty -> page = Page.Pick(s)
-                app != null -> if (openBeside(app, prefs.split.on)) beside = app to SystemClock.elapsedRealtime()
+                app != null -> if (openBeside(app, prefs.splits[s.id]?.on != false)) beside = app to SystemClock.elapsedRealtime()
                 s.nameRes == PHONE.nameRes -> openDialer()
                 else -> page = Page.Pick(s)
             }
@@ -238,7 +238,7 @@ open class MainActivity : ComponentActivity() {
             val half = constraints.maxWidth < constraints.maxHeight
             CompositionLocalProvider(LocalDensity provides Density(if (half) minOf(constraints.maxWidth / 992f, constraints.maxHeight / 1180f) else scale, 1f)) {
                 val act = HomeActions(
-                    allowLocation = ::requestLocation, allowMusic = ::requestMusic, openMaps = { openMaps(prefs.split.on) },
+                    allowLocation = ::requestLocation, allowMusic = ::requestMusic, openMaps = { openMaps(prefs.splitMaps.on) },
                     openPlayer = { openPlayer(apps) { resolve(SPOTIFY, null, apps)?.let { open(it) } ?: openSlot(SPOTIFY) } },
                     openSlot = openSlot, changeSlot = { page = Page.Pick(it) },
                     screenOff = { page = Page.Dark }, allApps = { page = Page.Drawer }, settings = { page = Page.Settings() },
@@ -256,7 +256,7 @@ open class MainActivity : ComponentActivity() {
             CompositionLocalProvider(LocalDensity provides Density(if (half) constraints.maxWidth / 1200f else scale, 1f)) {
                 if (page != Page.Home) Box(Modifier.fillMaxSize().background(Night).safeDrawingPadding()) {
                     when (val p = page) {
-                        Page.Drawer -> Drawer(apps, { if (it.pkg == MAPS) openMaps(prefs.split.on) else open(it) }, { page = Page.Settings() }, ::goHome)
+                        Page.Drawer -> Drawer(apps, { if (it.pkg == MAPS) openMaps(prefs.splitMaps.on) else open(it) }, { page = Page.Settings() }, ::goHome)
                         is Page.Pick -> Picker(apps, { prefs.setSlot(p.slot, it?.component, if (p.slot in HALF_SLOTS) HALF_SLOTS else BAR_SLOTS); slotVersion++; page = p.back }, { page = p.back })
                         is Page.Settings -> SettingsSheet(
                             p.section, prefs, accent, sky, slots, model.live, Allowed(drive.ready, media.hasAccess, isHome, opensItself),
@@ -265,7 +265,7 @@ open class MainActivity : ComponentActivity() {
                                 changeSlot = { page = Page.Pick(it, p) }, resetSlots = { prefs.resetSlots(); slotVersion++ },
                                 allowLocation = ::requestLocation, allowMusic = ::requestMusic, setHome = ::useAsHome,
                                 openItself = { tryStart(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")), Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION), Intent(Settings.ACTION_SETTINGS)) },
-                                unitSettings = { slots[UNIT_SETTINGS.id]?.app?.let { open(it) } ?: openAndroidSettings() }, close = ::goHome,
+                                unitSettings = { slots[UNIT_SETTINGS.id]?.app?.let { open(it) } ?: openAndroidSettings() }, message = ::message, close = ::goHome,
                             ),
                         )
                         Page.Trips -> TripList(model.trips, { page = Page.OneTrip(it) }, ::goHome)

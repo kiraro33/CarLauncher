@@ -4,7 +4,7 @@
 
 *An Android home screen for a car head unit, in Thai and English.*
 
-![หน้าหลัก](design/app-1.2.png)
+![หน้าหลัก](design/app-1.3.png)
 
 ภาพจากจอจำลอง ความเร็ว ตำแหน่ง และเพลงเป็นข้อมูลทดสอบ
 

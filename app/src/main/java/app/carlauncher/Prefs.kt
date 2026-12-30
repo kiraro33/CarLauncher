@@ -76,8 +76,12 @@ class Prefs(context: Context) {
     val air = Flag(sp, "show_air")
     val trip = Flag(sp, "show_trip")
     val fuel = Flag(sp, "show_fuel")
+    val compass = Flag(sp, "show_compass")
     val motion = Flag(sp, "motion")
-    val split = Flag(sp, "split")
+
+    /** Whether Maps opens in half the screen, and each button of the home screen. Up to 1.2.2 there was one switch, "split", for all; what it said still counts. */
+    val splitMaps = Flag(sp, "split_maps", sp.getBoolean("split", true))
+    val splits by lazy { BAR_SLOTS.associate { it.id to Flag(sp, "split_${it.id}", sp.getBoolean("split", true)) } }
 
     /** Hide the system bar while this launcher is on screen. */
     val hideBar = Flag(sp, "hide_bar")
@@ -98,7 +102,10 @@ class Prefs(context: Context) {
         putString("slot_${slot.id}", component)
     }
 
-    fun resetSlots() = sp.edit { (BAR_SLOTS + HALF_SLOTS).forEach { remove("slot_${it.id}") } }
+    fun resetSlots() {
+        sp.edit { (BAR_SLOTS + HALF_SLOTS).forEach { remove("slot_${it.id}") } }
+        splits.values.forEach { it.set(true) }
+    }
 
     var askedLocation: Boolean
         get() = sp.getBoolean("asked_location", false)

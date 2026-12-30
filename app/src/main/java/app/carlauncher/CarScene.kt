@@ -3,7 +3,6 @@ package app.carlauncher
 import android.content.res.Resources
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import android.location.Location
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -127,11 +126,11 @@ internal fun mix(white: ByteArray, width: Int, black: ByteArray, blackWidth: Int
 }
 
 /**
- * The car, with its lamps and doors as in the real one, and wheels and road moving at the speed the GPS reports. A finger turns it round,
+ * The car, with its lamps and doors as in the real one, and wheels and road moving at the speed [kmh]. A finger turns it round,
  * and doors that open turn it back, as they and the steering are only drawn in the usual view. [room] is the free space across the scene.
  */
 @Composable
-fun CarScene(accent: Accent, lamps: Lamps?, doors: Set<Door>, steer: Float, location: Location?, model: CarModel, paint: Color, modifier: Modifier, room: IntRange = -60..960) {
+fun CarScene(accent: Accent, lamps: Lamps?, doors: Set<Door>, steer: Float, kmh: () -> Int?, model: CarModel, paint: Color, modifier: Modifier, room: IntRange = -60..960) {
     val res = LocalResources.current
     val table = remember { Turntable(res.assets) }
     val scope = rememberCoroutineScope()
@@ -149,16 +148,17 @@ fun CarScene(accent: Accent, lamps: Lamps?, doors: Set<Door>, steer: Float, loca
         }
     }
 
-    var speed by remember { mutableFloatStateOf(0f) } // metres a second, following the GPS smoothly
+    var speed by remember { mutableFloatStateOf(0f) } // metres a second, following the real speed smoothly
     var road by remember { mutableFloatStateOf(0f) } // metres driven, modulo the pattern
     var angle by remember { mutableFloatStateOf(0f) }
     var blink by remember { mutableFloatStateOf(0f) } // 0 to 1 through each blink of the turn signals
 
-    val now by rememberUpdatedState(location)
+    val now by rememberUpdatedState(kmh)
     val backwards by rememberUpdatedState(lamps?.reverse == true)
-    fun target() = now?.let { l -> if ((speedKmh(l.speed, l.hasSpeed(), ageMs(l)) ?: 0) > 0) l.speed else 0f } ?: 0f
+    fun target() = (now() ?: 0) / 3.6f
     val blinking = lamps != null && (lamps.left || lamps.right)
-    LaunchedEffect(target() > 0, blinking) {
+    var rests by remember { mutableIntStateOf(0) } // looks again after each stop: without news, as in a tunnel, nothing else would notice that the speed was gone
+    LaunchedEffect(target() > 0, blinking, rests) {
         var last = 0L
         while (target() > 0 || blinking || speed > .05f) withFrameNanos { t ->
             if (t - last < 28_000_000) return@withFrameNanos // 30 pictures a second are enough, and keep the unit cool
@@ -171,6 +171,7 @@ fun CarScene(accent: Accent, lamps: Lamps?, doors: Set<Door>, steer: Float, loca
             blink = t / 1_000_000 % 720 / 720f
         }
         speed = 0f
+        if (last != 0L) rests++
     }
 
     // the door pictures are big, so only those of open doors are in memory

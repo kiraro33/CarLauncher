@@ -13,6 +13,7 @@ import android.os.SystemClock
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.core.content.edit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -45,6 +46,15 @@ class Drive(private val context: Context) {
     val ready get() = hasPermission && switchedOn
     var location by mutableStateOf<Location?>(null)
         private set
+
+    /** When GPS last told a speed, on the clock of [SystemClock.elapsedRealtime]; at first the start of the app. */
+    var speedAt = SystemClock.elapsedRealtime()
+        private set
+    private val store = context.getSharedPreferences("drive", Context.MODE_PRIVATE)
+
+    /** Where the car points, in degrees from north. Standing still GPS cannot tell, so the last one stays, also over a restart. Null before the first drive. */
+    var heading by mutableStateOf(store.getFloat("heading", -1f).takeIf { it >= 0 })
+        private set
     var weather by mutableStateOf<Weather?>(null)
         private set
 
@@ -53,12 +63,24 @@ class Drive(private val context: Context) {
             // a coarse network fix must not replace a recent GPS one
             val old = location
             if (l.provider != LocationManager.GPS_PROVIDER && old?.provider == LocationManager.GPS_PROVIDER && ageMs(old) < 15_000) return
-            location = l
+            take(l)
         }
         override fun onProviderEnabled(provider: String) { switchedOn = manager.isLocationEnabled }
         override fun onProviderDisabled(provider: String) { switchedOn = manager.isLocationEnabled }
         @Suppress("OVERRIDE_DEPRECATION") // Android 9 crashes without it
         override fun onStatusChanged(p: String?, s: Int, e: Bundle?) {}
+    }
+
+    private fun take(l: Location) {
+        // some receivers stamp their readings with a time still to come; such a reading would never grow old, so it counts from its arrival
+        l.elapsedRealtimeNanos = minOf(l.elapsedRealtimeNanos, SystemClock.elapsedRealtimeNanos())
+        if (l.hasSpeed()) speedAt = maxOf(speedAt, l.elapsedRealtimeNanos / 1_000_000)
+        val old = location
+        if (l.provider == LocationManager.GPS_PROVIDER && l.speed > 2f) {
+            if (l.hasBearing() && l.bearing != 0f) heading = l.bearing
+            else if (old != null && old.distanceTo(l) > 5) heading = old.bearingTo(l).mod(360f) // a receiver that does not tell
+        }
+        location = l
     }
 
     @SuppressLint("MissingPermission") // checked first
@@ -69,12 +91,15 @@ class Drive(private val context: Context) {
         manager.removeUpdates(listener)
         for (p in listOf(LocationManager.NETWORK_PROVIDER, LocationManager.GPS_PROVIDER)) {
             if (p !in manager.allProviders) continue
-            manager.getLastKnownLocation(p)?.let { l -> if (location.let { it == null || it.elapsedRealtimeNanos < l.elapsedRealtimeNanos }) location = l }
+            manager.getLastKnownLocation(p)?.let { l -> if (location.let { it == null || it.elapsedRealtimeNanos < l.elapsedRealtimeNanos }) take(l) }
             manager.requestLocationUpdates(p, 500L, 0f, listener, Looper.getMainLooper())
         }
     }
 
-    fun stop() = manager.removeUpdates(listener)
+    fun stop() {
+        manager.removeUpdates(listener)
+        heading?.let { store.edit { putFloat("heading", it) } }
+    }
 
     suspend fun refreshWeather() {
         val l = location ?: return
@@ -93,6 +118,11 @@ fun speedKmh(metersPerSecond: Float, hasSpeed: Boolean, ageMs: Long): Int? = whe
     metersPerSecond < 0.8f -> 0
     else -> (metersPerSecond * 3.6f).roundToInt()
 }
+
+/** The angle [to] seen from [from], the short way round: from 350 to 10 is 370. */
+fun turnTo(from: Float, to: Float) = from + ((to - from).mod(360f).let { if (it > 180) it - 360 else it })
+
+fun kmhNow(gps: Location?): Int? = gps?.let { speedKmh(it.speed, it.hasSpeed(), ageMs(it)) }
 
 private fun fetchWeather(lat: Double, lon: Double): Weather {
     // one decimal is about 11 km: plenty for weather, too coarse to show where the car is

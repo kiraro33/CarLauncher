@@ -35,7 +35,30 @@ for n in E:
 # front: the older bumper, as the edge of the newer one is only meant to be seen under its frame, and the grille
 new=("el22","rs22")
 for n in E:
-    if kind(n)=="Platinum_White_Pearl" and B[n][0][1]<-2.0 and B[n][0][2]<.3: print("BUMPER",n,B[n]); add(n,*new).material_slots[0].material=pearl
+    if kind(n)=="Platinum_White_Pearl" and B[n][0][1]<-2.0 and B[n][0][2]<.3: print("BUMPER",n,B[n]); bumper=add(n,*new); bumper.material_slots[0].material=pearl
+# it is up to 25 mm narrower than this body where it meets the fender and the wheel arch: its edge goes where the edge of the newer one is,
+# and what lies within 25 cm goes along, less and less. Both sides are worked out as one
+def outline(o): # the longest open edge, as points in order
+    adj={}
+    for (a,b),c in __import__("collections").Counter(k for p in o.data.polygons for k in p.edge_keys).items():
+        if c==1: adj.setdefault(a,[]).append(b); adj.setdefault(b,[]).append(a)
+    best=[]
+    while adj:
+        a=next(iter(adj)); l=[a]; nx=adj.pop(a)
+        while nx:=[k for k in nx if k in adj]: l.append(nx[0]); nx=adj.pop(nx[0])
+        if len(l)>len(best): best=l
+    return np.array([(o.matrix_world@o.data.vertices[i].co)[:] for i in best])
+old=np.concatenate([outline(D.objects[x])*(s_,1,1) for x,s_ in(("Object057_carpaint_0",1),("pasted___shell_carpaint_0",-1))])
+E_=outline(bumper); E_=np.concatenate([E_,E_[:1]]); L=np.r_[0,np.cumsum(np.linalg.norm(np.diff(E_,axis=0),axis=1))]; at=np.arange(0,L[-1],.003); edge=np.stack([np.interp(at,L,E_[:,k]) for k in range(3)],1); edge=edge[edge[:,0]>.55]
+A=old[(old[:,0]>.8)&(old[:,1]>-1.77)&(old[:,2]>.12)&(old[:,2]<.482)]; A=A[np.argsort(A[:,2])]; go=np.zeros_like(edge)
+for i,p in enumerate(edge):
+    if p[1]>-1.77 and p[2]<.478: go[i]=(.883 if p[2]>.41 else np.interp(p[2],A[:,2],A[:,0]))-p[0]+.001,min(.012,np.interp(p[2],A[:,2],A[:,1])-p[1]),0; go[i]*=np.clip((p[2]-.12)/.1,0,1) # the arch, whose trim hides the rest
+    elif p[2]>.47 and p[1]>-1.81: q=old[np.argmin(((old-p)**2).sum(1))]+np.array((-.22,.52,.82))*.003; go[i]=(q-p)*np.clip((p[1]+1.81)/.04,0,1) # the fender
+k=np.exp(-np.arange(-9,10)**2/18.); pad=np.pad(go,((9,9),(0,0)),"edge"); go=np.stack([np.convolve(pad[:,c],k/k.sum(),"valid") for c in range(3)],1)
+for v in bumper.data.vertices:
+    p=np.array((bumper.matrix_world@v.co)[:]); side=np.array((-1 if p[0]<0 else 1,1,1)); d=np.linalg.norm(edge-p*side,axis=1); near=d.min()
+    if near<.25: w=(d+.0015)**-3.; t=1-near/.25; v.co=bumper.matrix_world.inverted()@Vector(p+(w@go/w.sum())*side*t*t*(3-2*t))
+bumper.data.update(); print("EDGE22 moved up to",np.abs(go).max(0))
 slats=[]
 for n in E:
     l,h=B[n]; k=kind(n)
