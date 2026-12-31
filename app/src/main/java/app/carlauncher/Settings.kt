@@ -47,7 +47,7 @@ class SettingsActions(
 )
 
 @Composable
-fun SettingsSheet(section: Section, prefs: Prefs, accent: Accent, sky: Sky?, slots: Map<String, Button>, live: CarLive, allowed: Allowed, act: SettingsActions) =
+fun SettingsSheet(section: Section, prefs: Prefs, accent: Accent, sky: Sky?, slots: Map<String, Button>, live: CarLive, allowed: Allowed, act: SettingsActions, preview: @Composable () -> Unit) =
     Sheet(stringResource(R.string.settings), act.close) {
         Row(Modifier.fillMaxSize().padding(bottom = 44.dp), Arrangement.spacedBy(40.dp)) {
             Column(Modifier.width(400.dp).fillMaxHeight(), Arrangement.spacedBy(12.dp)) {
@@ -66,17 +66,7 @@ fun SettingsSheet(section: Section, prefs: Prefs, accent: Accent, sky: Sky?, slo
             when (section) {
                 Section.LOOK -> Look(prefs, live, accent, sky)
                 Section.BUTTONS -> Buttons(prefs, slots, accent, act)
-                Section.SCREEN -> Group {
-                    Item(R.string.language) { listOf("th" to "ไทย", "en" to "English").forEach { (code, name) -> Choice(name, code == prefs.language, accent) { act.setLanguage(code) } } }
-                    Toggle(R.string.top_bar, !prefs.hideBar.on, accent) { prefs.hideBar.set(!it) }
-                    Toggle(R.string.air, prefs.air, accent)
-                    Toggle(R.string.set_trip, prefs.trip, accent)
-                    Toggle(R.string.set_speed, prefs.speed, accent)
-                    Toggle(R.string.set_compass, prefs.compass, accent)
-                    if (live.fuel != null) Toggle(R.string.set_fuel, prefs.fuel, accent)
-                    else Item(R.string.set_fuel) { Txt(stringResource(R.string.set_fuel_none), 30, Dim) } // so that nobody looks for the switch
-                    Toggle(R.string.set_motion, prefs.motion, accent)
-                }
+                Section.SCREEN -> Screen(prefs, live.fuel != null, accent, act.setLanguage, preview)
                 Section.SYSTEM -> Group {
                     Permission(R.string.perm_gps, allowed.location, accent, act.allowLocation)
                     Permission(R.string.perm_music, allowed.music, accent, act.allowMusic)
@@ -107,7 +97,7 @@ private fun Look(prefs: Prefs, live: CarLive, accent: Accent, sky: Sky?) = Colum
         CompositionLocalProvider(LocalDensity provides Density(density.density * .92f, 1f)) { // the picture is a little higher than its place here
             Box(Modifier.fillMaxSize(), Alignment.BottomCenter) {
                 Studio(accent.color, sky, middle = 775, up = -235, glow = prefs.glow)
-                CarScene(accent, live.lamps, live.doors, live.steer, { 0 }, prefs.model, prefs.paint, Modifier.offset(y = 12.dp))
+                CarScene(accent, live.lamps, live.doors, live.steer, { 0 }, prefs.model, prefs.paint, prefs.lines.on, prefs.asphalt.on, Modifier.offset(y = 12.dp))
             }
         }
         Column(Modifier.align(Alignment.CenterStart).padding(start = 32.dp), Arrangement.spacedBy(16.dp)) {
@@ -139,6 +129,36 @@ private fun Look(prefs: Prefs, live: CarLive, accent: Accent, sky: Sky?) = Colum
             HueBar(accent.color, choose)
             SlideBar(Brush.horizontalGradient(listOf(Color(0xFF26282F), accent.color)), prefs.glow, prefs::chooseGlow) // how strongly it lights the studio
         }
+    }
+}
+
+/** The home screen as it will be on the left, and what can be switched on the right, where the driver sits. */
+@Composable
+private fun Screen(prefs: Prefs, fuelKnown: Boolean, accent: Accent, setLanguage: (String) -> Unit, preview: @Composable () -> Unit) = Row(Modifier.fillMaxSize(), Arrangement.spacedBy(24.dp)) {
+    Column(Modifier.weight(1f).fillMaxHeight(), Arrangement.spacedBy(24.dp)) {
+        Box(Modifier.weight(1f)) { preview() }
+        Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            Item(R.string.language) { listOf("th" to "ไทย", "en" to "English").forEach { (code, name) -> Choice(name, code == prefs.language, accent) { setLanguage(code) } } }
+            Toggle(R.string.top_bar, !prefs.hideBar.on, accent) { prefs.hideBar.set(!it) }
+        }
+    }
+    Column(Modifier.width(580.dp).fillMaxHeight().card().padding(vertical = 20.dp)) {
+        @Composable fun line(label: Int, flag: Flag, known: Boolean = true) =
+            Row(Modifier.fillMaxWidth().weight(1f).then(if (known) Modifier.tap(28) { flag.set(!flag.on) } else Modifier).padding(horizontal = 36.dp), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Txt(stringResource(label), 32)
+                    if (!known) Txt(stringResource(R.string.set_fuel_none), 26, Dim) // so that nobody looks for the switch
+                }
+                if (known) Switch(flag.on, accent)
+            }
+        line(R.string.air, prefs.air)
+        line(R.string.set_trip, prefs.trip)
+        line(R.string.set_compass, prefs.compass)
+        line(R.string.set_speed, prefs.speed)
+        line(R.string.set_fuel, prefs.fuel, fuelKnown)
+        line(R.string.set_lines, prefs.lines)
+        line(R.string.set_asphalt, prefs.asphalt)
+        line(R.string.set_motion, prefs.motion)
     }
 }
 

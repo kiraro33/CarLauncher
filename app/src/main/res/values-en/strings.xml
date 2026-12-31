@@ -99,6 +99,8 @@
     <string name="set_speed">Speed (GPS)</string>
     <string name="set_fuel_none">No value from the car yet</string>
     <string name="set_compass">Compass</string>
+    <string name="set_lines">Lane lines</string>
+    <string name="set_asphalt">Road surface</string>
     <string name="set_motion">Moving road and wheels</string>
     <string name="set_open">Open</string>
     <string name="color_white">White</string>

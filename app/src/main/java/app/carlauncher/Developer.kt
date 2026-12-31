@@ -74,7 +74,7 @@ internal fun Developer(accent: Accent, message: (Int, String?) -> Unit) = Column
     val box = remember(values) { canBox(context) }
     fun saved(place: String?) = if (place != null) message(R.string.exported, place) else message(R.string.export_failed, null)
     Item(R.string.dev_record) {
-        if (car.recording) Pill(stringResource(R.string.dev_mark)) { car.mark { message(R.string.dev_marked, "$it") } }
+        if (car.recording) Pill(stringResource(R.string.dev_mark)) { car.mark { if (it != null) message(R.string.dev_marked, "$it") else saved(null) } }
         Pill(stringResource(if (car.recording) R.string.dev_stop else R.string.dev_start), if (car.recording) accent.color else Tile, if (car.recording) accent.on else Ink) { if (car.recording) car.finish(::saved) else car.record() }
     }
     Item(R.string.dev_apps) {

@@ -272,7 +272,7 @@ open class MainActivity : ComponentActivity() {
                                 openItself = { tryStart(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")), Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION), Intent(Settings.ACTION_SETTINGS)) },
                                 unitSettings = { slots[UNIT_SETTINGS.id]?.app?.let { open(it) } ?: openAndroidSettings() }, message = ::message, close = ::goHome,
                             ),
-                        )
+                        ) { HomePreview(accent, sky, drive, model.status, model.air, model.trips.current, model.live, prefs, barShown) }
                         Page.Trips -> TripList(model.trips, { page = Page.OneTrip(it) }, ::goHome)
                         is Page.OneTrip -> TripDetail(model.trips, p.trip, ::message) { page = Page.Trips }
                         else -> {}

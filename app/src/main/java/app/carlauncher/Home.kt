@@ -30,6 +30,8 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.ceil
@@ -62,23 +64,47 @@ class HomeActions(
 fun Home(accent: Accent, drive: Drive, media: Media, status: Status, air: Air, trip: Trip?, lamps: Lamps?, doors: Set<Door>, steer: Float, fuel: Fuel?, prefs: Prefs, barShown: Boolean, covered: Boolean, slots: Map<String, Button>, act: HomeActions) {
     val top = if (barShown) 8.dp else 44.dp // without the bar the cards need their own margin from the screen edge
     Box(Modifier.fillMaxSize()) {
-        CarScene(accent, lamps, doors, steer, { if (prefs.motion.on) kmhNow(drive.location) else 0 }, prefs.model, prefs.paint, Modifier.align(Alignment.BottomStart).padding(start = 670.dp, bottom = 300.dp), room = 4..915) // up to a speed of three digits
+        Beside(accent, { kmhNow(drive.location) }, drive.heading, drive.weather, status, air, trip, lamps, doors, steer, fuel, prefs, barShown, top, act) { Speed(drive, prefs.speed.on, act.allowLocation, Modifier) }
         Column(Modifier.padding(start = 48.dp, top = top, bottom = 260.dp).width(620.dp).fillMaxHeight(), Arrangement.spacedBy(24.dp)) {
             MapPanel(drive, covered, accent, act.openMaps, Modifier.weight(1f))
             Music(media, accent, act)
         }
-        Row(Modifier.padding(start = 692.dp, top = top), Arrangement.spacedBy(16.dp)) {
-            if (prefs.air.on) AirCard(air.nearest)
-            if (prefs.trip.on) TripCard(trip, act)
-        }
-        Clock(drive.weather, status, barShown, Modifier.align(Alignment.TopEnd).padding(top = top, end = 64.dp))
-        if (prefs.compass.on) drive.heading?.let { Compass(it, accent, Modifier.align(Alignment.TopEnd).padding(top = top + 236.dp, end = 64.dp)) }
-        val shown = fuel.takeIf { prefs.fuel.on }
-        Column(Modifier.align(Alignment.BottomEnd).padding(end = 64.dp, bottom = if (shown == null) 292.dp else 284.dp), horizontalAlignment = Alignment.End) {
-            Speed(drive, prefs.speed.on, act.allowLocation, Modifier)
-            if (shown != null) FuelUse(shown, accent)
-        }
         Bar(slots, act, Modifier.align(Alignment.BottomCenter).padding(start = 48.dp, end = 48.dp, bottom = 44.dp))
+    }
+}
+
+/** All that stands beside the map and above the buttons, which is also all that can be switched off. Without [act] there is nothing to press. */
+@Composable
+private fun BoxScope.Beside(
+    accent: Accent, kmh: () -> Int?, heading: Float?, weather: Weather?, status: Status, air: Air, trip: Trip?, lamps: Lamps?, doors: Set<Door>, steer: Float, fuel: Fuel?,
+    prefs: Prefs, barShown: Boolean, top: Dp, act: HomeActions?, speed: @Composable () -> Unit,
+) {
+    CarScene(accent, lamps, doors, steer, { if (prefs.motion.on) kmh() else 0 }, prefs.model, prefs.paint, prefs.lines.on, prefs.asphalt.on, Modifier.align(Alignment.BottomStart).padding(start = 670.dp, bottom = 300.dp), room = 4..915) // up to a speed of three digits
+    Row(Modifier.padding(start = 692.dp, top = top), Arrangement.spacedBy(16.dp)) {
+        if (prefs.air.on) AirCard(air.nearest)
+        if (prefs.trip.on) TripCard(trip, act)
+    }
+    Clock(weather, status, barShown, Modifier.align(Alignment.TopEnd).padding(top = top, end = 64.dp))
+    if (prefs.compass.on && heading != null) Compass(heading, accent, Modifier.align(Alignment.TopEnd).padding(top = top + 236.dp, end = 64.dp))
+    val shown = fuel.takeIf { prefs.fuel.on }
+    Column(Modifier.align(Alignment.BottomEnd).padding(end = 64.dp, bottom = if (shown == null) 292.dp else 284.dp), horizontalAlignment = Alignment.End) {
+        speed()
+        if (shown != null) FuelUse(shown, accent)
+    }
+}
+
+/** This part of the home screen, smaller, for the switches in the settings: always as on the road, so that each of them has something to show. */
+@Composable
+fun HomePreview(accent: Accent, sky: Sky?, drive: Drive, status: Status, air: Air, trip: Trip?, live: CarLive, prefs: Prefs, barShown: Boolean) {
+    BoxWithConstraints(Modifier.fillMaxSize().clip(RoundedCornerShape(40.dp)).border(2.dp, Color(0x24FFFFFF), RoundedCornerShape(40.dp))) {
+        val scale = minOf(constraints.maxWidth / 1352f, constraints.maxHeight / 944f) // on a wide screen the height is what is short
+        CompositionLocalProvider(LocalDensity provides Density(scale, 1f)) {
+            // the map on the left, 648 wide, and the buttons at the bottom, 236 high, stay outside
+            Box(Modifier.wrapContentSize(Alignment.TopEnd, unbounded = true).size((constraints.maxWidth / scale + 648).dp, (constraints.maxHeight / scale + 236).dp)) {
+                Studio(accent.color, sky, glow = prefs.glow)
+                Beside(accent, { 60 }, drive.heading ?: 30f, drive.weather, status, air, trip, live.lamps, live.doors, live.steer, live.fuel, prefs, barShown, 44.dp, null) { SpeedText(60, prefs.speed.on) }
+            }
+        }
     }
 }
 
@@ -86,8 +112,8 @@ fun Home(accent: Accent, drive: Drive, media: Media, status: Status, air: Air, t
 @Composable
 fun HalfHome(accent: Accent, drive: Drive, media: Media, trip: Trip?, lamps: Lamps?, doors: Set<Door>, steer: Float, prefs: Prefs, slots: Map<String, Button>, act: HomeActions) {
     Box(Modifier.fillMaxSize()) {
-        CarScene(accent, lamps, doors, steer, { if (prefs.motion.on) kmhNow(drive.location) else 0 }, prefs.model, prefs.paint, Modifier.align(Alignment.BottomCenter).padding(bottom = 413.dp), room = -40..940)
-        if (prefs.trip.on) Box(Modifier.padding(start = 48.dp, top = 8.dp)) { TripCard(trip, act, pressable = false) } // the history would be too small to read here
+        CarScene(accent, lamps, doors, steer, { if (prefs.motion.on) kmhNow(drive.location) else 0 }, prefs.model, prefs.paint, prefs.lines.on, prefs.asphalt.on, Modifier.align(Alignment.BottomCenter).padding(bottom = 413.dp), room = -40..940)
+        if (prefs.trip.on) Box(Modifier.padding(start = 48.dp, top = 8.dp)) { TripCard(trip, null) } // the history would be too small to read here
         Speed(drive, prefs.speed.on, act.allowLocation, Modifier.align(Alignment.TopEnd).padding(top = 24.dp, end = 48.dp))
         Column(Modifier.align(Alignment.BottomCenter).padding(start = 48.dp, end = 48.dp, bottom = 44.dp), Arrangement.spacedBy(24.dp)) {
             media.now?.let { MusicStrip(it, media, accent, act.openPlayer) }
@@ -172,8 +198,8 @@ private fun AirCard(nearest: Pair<Station, Double>?) {
 
 /** Tap for the history, hold to start counting anew. */
 @Composable
-private fun TripCard(trip: Trip?, act: HomeActions, pressable: Boolean = true) {
-    val press = if (pressable) Modifier.tap(40, stringResource(R.string.history), act.newTrip, act.trips) else Modifier
+private fun TripCard(trip: Trip?, act: HomeActions?) {
+    val press = if (act != null) Modifier.tap(40, stringResource(R.string.history), act.newTrip, act.trips) else Modifier
     if (trip == null) return InfoCard(Icons.Route, stringResource(R.string.trip), null, press) { Big("0.0"); Txt(stringResource(R.string.km), 34, Dim, Modifier.padding(start = 14.dp)) }
     val over = System.currentTimeMillis() - trip.end > TRIP_BREAK_MS
     val footer = "${durationText(trip.end - trip.start)} · ${stringResource(R.string.trip_average, trip.averageKmh.roundToInt())}"
@@ -189,17 +215,20 @@ private fun Speed(drive: Drive, shown: Boolean, allow: () -> Unit, modifier: Mod
     LaunchedEffect(Unit) { while (true) { delay(1_000); tick++ } }
     val kmh = remember(l, tick) { kmhNow(l) }
     Column(modifier, horizontalAlignment = Alignment.End) {
-        if (shown && kmh != null) BasicText(kmh.toString(), style = TextStyle(color = Ink, fontSize = 240.sp, lineHeight = 220.sp, fontFamily = Digits))
-        when {
-            !drive.ready -> Pill(stringResource(R.string.gps_off), onClick = allow)
-            !shown -> {}
-            // after a minute without signal nothing at all: the dashboard has a speed too
-            kmh == null -> if (remember(l, tick) { SystemClock.elapsedRealtime() - drive.speedAt < 60_000 }) Txt(stringResource(R.string.gps_wait), 32, Dim)
-            else -> Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Txt(stringResource(R.string.kmh), 40, Dim, Modifier.alignByBaseline())
-                Txt("(GPS)", 26, Dim, Modifier.alignByBaseline()) // a little less than the dashboard shows
-            }
-        }
+        // after a minute without signal nothing at all: the dashboard has a speed too
+        if (!drive.ready) Pill(stringResource(R.string.gps_off), onClick = allow)
+        else if (kmh != null) SpeedText(kmh, shown)
+        else if (shown && remember(l, tick) { SystemClock.elapsedRealtime() - drive.speedAt < 60_000 }) Txt(stringResource(R.string.gps_wait), 32, Dim)
+    }
+}
+
+@Composable
+private fun SpeedText(kmh: Int, shown: Boolean) {
+    if (!shown) return
+    BasicText(kmh.toString(), style = TextStyle(color = Ink, fontSize = 240.sp, lineHeight = 220.sp, fontFamily = Digits))
+    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Txt(stringResource(R.string.kmh), 40, Dim, Modifier.alignByBaseline())
+        Txt("(GPS)", 26, Dim, Modifier.alignByBaseline()) // a little less than the dashboard shows
     }
 }
 

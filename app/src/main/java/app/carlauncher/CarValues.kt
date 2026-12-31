@@ -71,8 +71,15 @@ internal class CarValues private constructor(private val context: Context) {
 
     fun record() { recording = true; handler.post { begin() } }
 
-    /** Notes the time of something that happens in the car right now, and tells its number. */
-    fun mark(done: (Int) -> Unit) { handler.post { note("=== ${++marks} ==="); marks.let { main.post { done(it) } } } }
+    /** Notes the time of something that happens in the car right now, and tells its number, or null when it could not be written down. */
+    fun mark(done: (Int?) -> Unit) {
+        handler.post {
+            val number = ++marks
+            note("=== $number ===")
+            val kept = write()
+            main.post { done(number.takeIf { kept }) }
+        }
+    }
 
     private fun begin() {
         writing = true
@@ -118,17 +125,18 @@ internal class CarValues private constructor(private val context: Context) {
         if (writing) lines.append(clock.format(Date())).append("  ").append(line.replace('\n', ' ')).append('\n')
     }
 
-    private fun write() {
-        if (!writing) return
-        runCatching { file.appendText(lines.toString()) } // without room for it, that part is lost
+    private fun write(): Boolean {
+        if (!writing) return false
+        val kept = runCatching { file.appendText(lines.toString()) }.isSuccess // without room for it, that part is lost
         lines.clear()
-        if (file.length() <= LONGEST || save {}) return
+        if (file.length() <= LONGEST || save {}) return kept
         writing = false // not to be copied again and again: the file waits for the button, or for the next start
         restart()
+        return kept
     }
 
     /** Ends the recording and hands its place to [done], or null when it could not be saved; then it goes on. */
-    fun finish(done: (String?) -> Unit) { handler.post { write(); if (file.exists()) save(done) } }
+    fun finish(done: (String?) -> Unit) { handler.post { write(); if (writing || file.exists()) save(done) } }
 
     private fun save(done: (String?) -> Unit): Boolean {
         val place = runCatching { context.saveToDownloads("canbus-${stamp()}.txt", "text/plain") { out -> file.inputStream().use { it.copyTo(out) } } }.getOrNull()
