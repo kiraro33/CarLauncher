@@ -75,8 +75,13 @@ internal fun answers(reply: String, command: String): List<List<Int>> {
     return whole.filter { it.size > echo.size && it.subList(0, echo.size) == echo }.map { it.drop(echo.size) }
 }
 
-/** Speaks the language of the ELM327, which all these readers know. [note] gets every answer that differs from the one before. */
-internal class Elm(private val wire: Wire, private val note: (String) -> Unit) {
+private const val TRIES = 3
+
+/**
+ * Speaks the language of the ELM327, which all these readers know. Made for one connection. [note] gets every answer that differs from the one before.
+ * [misses] outlives the connection: how often in a row a question got no answer at all. One that always hangs the reader is given up.
+ */
+internal class Elm(private val wire: Wire, private val misses: MutableMap<String, Int> = HashMap(), private val note: (String) -> Unit) {
     private val before = HashMap<String, String?>()
     private var to = EVERYONE
 
@@ -84,9 +89,15 @@ internal class Elm(private val wire: Wire, private val note: (String) -> Unit) {
     var honda = false
         private set
 
+    /** An answer did not come in time. It may still come, and then each later question would get the answer of the one before: nothing more is asked until a new connection. */
+    var missed = false
+        private set
+
     private fun say(line: String, millis: Long = 3_000): String? {
         require(mayAsk(line)) { line }
+        if (missed) return null
         val reply = wire.ask(line, millis)
+        missed = reply == null
         val key = if (to == EVERYONE) line else "$to $line"
         if (key !in before || before[key] != reply) note("$key = ${reply?.trim()?.replace(Regex("[\r\n]+"), " | ") ?: "(no answer)"}")
         before[key] = reply
@@ -104,11 +115,9 @@ internal class Elm(private val wire: Wire, private val note: (String) -> Unit) {
     }
 
     fun ask(command: String, ecu: String = EVERYONE): List<List<Int>> {
-        if (ecu != EVERYONE && !honda) return emptyList()
-        if (ecu != to) {
-            if (say("ATSH$ecu")?.contains("OK") != true) return emptyList()
-            to = ecu
-        }
-        return answers(say(command).orEmpty(), command)
+        if (missed || ecu != EVERYONE && !honda || (misses[command] ?: 0) >= TRIES) return emptyList()
+        val told = if (ecu == to || say("ATSH$ecu")?.contains("OK") == true) { to = ecu; say(command).orEmpty() } else ""
+        if (missed) misses[command] = (misses[command] ?: 0) + 1 else misses -= command
+        return answers(told, command)
     }
 }

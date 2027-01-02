@@ -129,12 +129,13 @@ internal class Obd private constructor(private val context: Context) {
     /** Ends the reading and hands the place of the file to [done], or null when it could not be saved; then it is kept for another try. */
     fun finish(done: (String?) -> Unit) {
         if (step != Step.IDLE) step = Step.ENDING
+        kept = false // no second save of the same file while this one runs
         wanted = false
         wire?.close()
         worker.execute {
             val place = runCatching { context.saveToDownloads("obd-${stamp()}.txt", "text/plain") { out -> file.inputStream().use { it.copyTo(out) } } }.getOrNull()
             if (place != null) file.delete()
-            main.post { if (place != null) { kept = false; marks = 0 }; done(place) }
+            main.post { if (place != null) marks = 0 else kept = true; done(place) }
         }
     }
 
@@ -152,6 +153,7 @@ internal class Obd private constructor(private val context: Context) {
         main.post { kept = true }
         heardAt = now()
         var end = R.string.obd_unreachable
+        val misses = HashMap<String, Int>()
         while (goesOn()) {
             show(Step.CONNECTING)
             try {
@@ -159,9 +161,9 @@ internal class Obd private constructor(private val context: Context) {
                     wire = w
                     if (!wanted || !w.open()) return@use
                     end = R.string.obd_no_reader
-                    val elm = w.channels().firstNotNullOfOrNull { c -> if (w.listen(c)) Elm(w, ::note).takeIf { it.reset() } else null } ?: return@use
+                    val elm = w.channels().firstNotNullOfOrNull { c -> if (w.listen(c)) Elm(w, misses, ::note).takeIf { it.reset() } else null } ?: return@use
                     end = R.string.obd_car_silent
-                    talk(elm, w)
+                    talk(elm)
                 }
             } catch (e: RuntimeException) { // Bluetooth was switched off under us: no reason to take the home screen down
                 note("$e")
@@ -176,20 +178,20 @@ internal class Obd private constructor(private val context: Context) {
         main.post { step = Step.IDLE; values = emptyMap(); trouble = end.takeIf { !stopped } }
     }
 
-    private fun talk(elm: Elm, w: BleWire) {
+    private fun talk(elm: Elm) {
         show(Step.WAITING)
         while (!elm.wake()) {
-            if (w.lost || !goesOn()) return
+            if (elm.missed || !goesOn()) return
             Thread.sleep(2_000)
         }
         heardAt = now()
         show(Step.READING)
-        for ((command, ecu) in ONCE) if (!w.lost) elm.ask(command, ecu)
+        for ((command, ecu) in ONCE) if (!elm.missed) elm.ask(command, ecu)
         val (often, rare) = ASKS.partition { it.often }
         var turn = 0
-        while (!w.lost && goesOn()) for (ask in often + rare[turn++ % rare.size]) {
-            if (w.lost) return
+        while (!elm.missed && goesOn()) for (ask in often + rare[turn++ % rare.size]) {
             val told = elm.ask(ask.command, ask.ecu)
+            if (elm.missed) return // also when the connection is lost: read() makes a new one
             if (told.isNotEmpty()) heardAt = now()
             val text = told.mapNotNull(ask::says).let { all -> if (ask.command == "03") all.filter { it.isNotEmpty() }.distinct().joinToString(" ").takeIf { all.isNotEmpty() } else all.firstOrNull() }
             main.post {

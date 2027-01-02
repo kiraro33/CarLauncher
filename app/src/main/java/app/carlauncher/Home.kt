@@ -262,11 +262,7 @@ private fun Compass(heading: Float, accent: Accent, modifier: Modifier) {
 private fun FuelUse(fuel: Fuel, accent: Accent) {
     Spacer(Modifier.height(26.dp))
     val now by animateFloatAsState(fuel.now ?: 0f, tween(900), label = "fuel")
-    Canvas(Modifier.size(300.dp, 8.dp)) {
-        fun line(length: Float, color: Color) = drawRoundRect(color, size = size.copy(width = length), cornerRadius = CornerRadius(size.height / 2))
-        line(size.width, Color(0xFF2C2F37)) // always there, also without a value
-        if (now > 0) line((size.width * now).coerceAtLeast(size.height), accent.color)
-    }
+    Line({ now }, accent, Modifier.size(300.dp, 8.dp)) // always there, also without a value
     // as on the dashboard: a full bar is 50 km/l
     Canvas(Modifier.padding(top = 8.dp).size(300.dp, 4.dp)) {
         val r = size.height / 2

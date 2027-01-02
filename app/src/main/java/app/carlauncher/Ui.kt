@@ -12,6 +12,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -87,3 +88,11 @@ fun AppTile(app: AppEntry, onClick: () -> Unit) = Tile(app.label, Modifier.heigh
 @Composable
 fun BarTile(label: String, glyph: ImageVector, app: AppEntry?, modifier: Modifier, fill: Color = CardFill, onLong: (() -> Unit)? = null, onClick: () -> Unit) =
     Tile(label, modifier.card(32, fill), onLong, onClick) { if (app != null) AppIcon(app, 72) else Glyph(glyph, null, 72) }
+
+/** A line with round ends, in the accent as far as [part] of its length says, from 0 to 1. */
+@Composable
+fun Line(part: () -> Float, accent: Accent, modifier: Modifier) = Canvas(modifier) {
+    val round = CornerRadius(size.height / 2)
+    drawRoundRect(Color(0xFF2C2F37), cornerRadius = round)
+    if (part() > 0) drawRoundRect(accent.color, size = size.copy(width = (size.width * part()).coerceAtLeast(size.height)), cornerRadius = round)
+}

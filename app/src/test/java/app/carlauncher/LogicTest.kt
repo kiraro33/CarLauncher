@@ -1,5 +1,6 @@
 package app.carlauncher
 
+import android.media.AudioManager
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -50,6 +51,13 @@ class LogicTest {
     @Test fun blankTitlesAreSkipped() {
         assertEquals("song", firstTitle("  ", "song"))
         assertNull(firstTitle("", null))
+    }
+
+    @Test fun keysChangeTheCallWhileThereIsOne() {
+        assertEquals(AudioManager.STREAM_MUSIC, streamFor(AudioManager.MODE_NORMAL))
+        assertEquals(AudioManager.STREAM_MUSIC, streamFor(AudioManager.MODE_RINGTONE))
+        assertEquals(AudioManager.STREAM_VOICE_CALL, streamFor(AudioManager.MODE_IN_CALL))
+        assertEquals(AudioManager.STREAM_VOICE_CALL, streamFor(AudioManager.MODE_IN_COMMUNICATION))
     }
 
     @Test fun volumeFollowsTheFingerAndStaysInRange() {
@@ -261,7 +269,7 @@ class LogicTest {
         private var to = EVERYONE
         override fun ask(line: String, millis: Long): String {
             lines += line
-            if (line.startsWith("ATSH")) to = line.drop(4)
+            if (line.startsWith("ATSH")) to = line.drop(4) else if (line == "ATZ") to = EVERYONE
             return when {
                 line == "ATDPN" -> protocol
                 line.startsWith("AT") -> "OK\r\r"
@@ -306,6 +314,44 @@ class LogicTest {
         assertNull(told(elm, R.string.obd_brake))
         assertTrue(car.lines.none { it.startsWith("22") || it.startsWith("ATSH") })
         assertFalse(Elm(FakeReader("", mapOf("0100" to "SEARCHING...\rUNABLE TO CONNECT\r"))) {}.wake())
+    }
+
+    /** Too late once, at question number [at]; from then on each question gets the answer of the one before. */
+    private class LateReader(val at: Int, val reader: Wire) : Wire {
+        private var asked = 0
+        private var before: String? = null
+        override fun ask(line: String, millis: Long): String? {
+            val now = reader.ask(line, millis)
+            if (++asked < at) return now
+            return before.also { before = now }
+        }
+    }
+
+    @Test fun lateAnswerIsNeverTakenForAnotherQuestion() {
+        val car = FakeReader("A7\r", mapOf("0100" to "18DAF110064100BE3FA813\r", "0105" to "18DAF1010341056E\r", "010D" to "18DAF11003410D3C\r"))
+        val misses = HashMap<String, Int>()
+        val seen = ArrayList<String>()
+        val elm = Elm(LateReader(3, car), misses, seen::add)
+        assertTrue(elm.wake() && !elm.missed)
+        assertNull(told(elm, R.string.obd_coolant))
+        assertTrue(elm.missed)
+        val asked = car.lines.size
+        assertNull(told(elm, R.string.car_speed))
+        assertEquals("nothing is asked any more", asked, car.lines.size)
+        assertTrue(seen.none { it.startsWith("010D") }) // and nothing wrong is written down
+        val again = Elm(car, misses) {}
+        assertTrue(again.wake())
+        assertEquals("70 °C", told(again, R.string.obd_coolant)) // a new connection reads on
+        assertTrue(misses.isEmpty())
+    }
+
+    @Test fun questionThatHangsTheReaderIsGivenUp() {
+        val car = FakeReader("A7\r", mapOf("0100" to "18DAF110064100BE3FA813\r", "0105" to "18DAF1010341056E\r"))
+        val hangs = Wire { line, millis -> if (line == "22202A") null else car.ask(line, millis) }
+        val misses = HashMap<String, Int>()
+        fun connect() = Elm(hangs, misses) {}.also { assertTrue(it.reset() && it.wake()); it.ask("22202A", "DA01F1") }
+        repeat(3) { assertTrue(connect().missed) }
+        assertEquals("70 °C", told(connect(), R.string.obd_coolant))
     }
 
     @Test fun longAnswerWithAMissingPartIsDropped() {

@@ -1,5 +1,9 @@
 package app.carlauncher
 
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
+import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -113,14 +117,21 @@ internal fun Developer(accent: Accent, message: (Int, String?) -> Unit) = Column
 @Composable
 private fun Reader(accent: Accent, message: (Int, String?) -> Unit) {
     val obd = Obd.get(LocalContext.current)
-    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { obd.search() }
+    val activity = LocalActivity.current
+    fun refusedOnce() = activity != null && obd.missing().any(activity::shouldShowRequestPermissionRationale)
+    var refused by remember { mutableStateOf(false) }
+    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        obd.search()
+        // after two refusals Android no longer shows its question, so go to the app's own page instead
+        if (obd.missing().isNotEmpty() && !refused && !refusedOnce()) activity?.tryStart(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${activity.packageName}")))
+    }
     val save = { obd.finish { if (it != null) message(R.string.exported, it) else message(R.string.export_failed, null) } }
     Item(R.string.obd) {
         (obd.step.text ?: obd.trouble)?.let { Txt(stringResource(it), 30, Dim) }
         when (obd.step) {
             Obd.Step.IDLE -> {
                 if (obd.kept) Pill(stringResource(R.string.export), onClick = save)
-                Pill(stringResource(R.string.obd_search)) { obd.missing().let { if (it.isEmpty()) obd.search() else ask.launch(it.toTypedArray()) } }
+                Pill(stringResource(R.string.obd_search)) { obd.missing().let { if (it.isEmpty()) obd.search() else { refused = refusedOnce(); ask.launch(it.toTypedArray()) } } }
             }
             Obd.Step.SEARCHING -> Pill(stringResource(R.string.obd_stop), onClick = obd::endSearch)
             Obd.Step.ENDING -> {}
@@ -132,7 +143,8 @@ private fun Reader(accent: Accent, message: (Int, String?) -> Unit) {
     }
     obd.found.sortedByDescending { looksLikeReader(it.name) }.forEach { Item(it.name) { Pill(stringResource(R.string.obd_connect), if (looksLikeReader(it.name)) accent.color else Tile, if (looksLikeReader(it.name)) accent.on else Ink) { obd.connect(it) } } }
     if (obd.step == Obd.Step.READING) Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-        val tick by produceState(0) { while (true) { delay(500); value++ } } // the colour has to fade also when nothing changes any more
+        var tick by remember { mutableIntStateOf(0) }
+        LaunchedEffect(Unit) { while (true) { delay(500); tick++ } } // the colour has to fade also when nothing changes any more
         ASKS.chunked((ASKS.size + 1) / 2).forEach { asks ->
             Column(Modifier.weight(1f).card(32).padding(horizontal = 36.dp, vertical = 24.dp)) {
                 asks.forEach { ask ->
