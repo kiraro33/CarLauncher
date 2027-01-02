@@ -62,6 +62,7 @@ internal class Model(app: Application) : AndroidViewModel(app) {
     val air = Air()
     val trips = TripLog.get(app)
     val live = CarLive(app)
+    val volume = Volume(app)
     var page by mutableStateOf<Page>(Page.Home)
 
     companion object { // one for all screens: each split screen is a new one, and must not draw all icons again
@@ -137,6 +138,7 @@ open class MainActivity : ComponentActivity() {
         media.start()
         model.status.start()
         model.live.start()
+        model.volume.start()
     }
 
     override fun onResume() {
@@ -176,6 +178,7 @@ open class MainActivity : ComponentActivity() {
         media.stop()
         model.status.stop()
         model.live.stop()
+        model.volume.stop()
     }
 
     private fun recordTrips() {
@@ -252,10 +255,10 @@ open class MainActivity : ComponentActivity() {
                 val under = Modifier.fillMaxSize().drawWithContent { if (page == Page.Home) drawContent() } // Android would draw it also behind another page, and behind the black
                 if (half) Box(under.safeDrawingPadding()) {
                     Studio(accent.color, sky, middle = 496, up = 113, glow = prefs.glow, path = 510..630, cloudy = false) // nothing behind the speed
-                    HalfHome(accent, drive, media, model.trips.current, live.lamps, live.doors, live.steer, prefs, slots, act)
+                    HalfHome(accent, drive, media, model.trips.current, live.lamps, live.doors, live.steer, model.volume, prefs, slots, act)
                 } else Box(under.safeDrawingPadding()) {
                     Studio(accent.color, sky, glow = prefs.glow)
-                    Home(accent, drive, media, model.status, model.air, model.trips.current, live.lamps, live.doors, live.steer, live.fuel, prefs, barShown, covered = page != Page.Home, slots, act)
+                    Home(accent, drive, media, model.status, model.air, model.trips.current, live.lamps, live.doors, live.steer, live.fuel, model.volume, prefs, barShown, covered = page != Page.Home, slots, act)
                 }
             }
             CompositionLocalProvider(LocalDensity provides Density(if (half) constraints.maxWidth / 1200f else scale, 1f)) {
@@ -272,7 +275,7 @@ open class MainActivity : ComponentActivity() {
                                 openItself = { tryStart(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")), Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION), Intent(Settings.ACTION_SETTINGS)) },
                                 unitSettings = { slots[UNIT_SETTINGS.id]?.app?.let { open(it) } ?: openAndroidSettings() }, message = ::message, close = ::goHome,
                             ),
-                        ) { HomePreview(accent, sky, drive, model.status, model.air, model.trips.current, model.live, prefs, barShown) }
+                        ) { HomePreview(accent, sky, drive, model.status, model.air, model.trips.current, model.live, model.volume, prefs, barShown) }
                         Page.Trips -> TripList(model.trips, { page = Page.OneTrip(it) }, ::goHome)
                         is Page.OneTrip -> TripDetail(model.trips, p.trip, ::message) { page = Page.Trips }
                         else -> {}

@@ -19,6 +19,7 @@ keystore.properties
 # Files brought back from the car: personal, or the maker's property
 trip-*.csv
 canbus-*.txt
+obd-*.txt
 car-apps-*.zip
 car-settings-*.zip
 CAN_TX_RX_*.log

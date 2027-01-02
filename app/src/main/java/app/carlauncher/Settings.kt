@@ -59,7 +59,7 @@ fun SettingsSheet(section: Section, prefs: Prefs, accent: Accent, sky: Sky?, slo
                     ) {
                         Glyph(s.icon, null, 48, if (on) accent.color else Dim)
                         Txt(stringResource(s.title), 34, if (on) Ink else Dim, Modifier.weight(1f), bold = on)
-                        if (s == Section.SYSTEM && !(allowed.location && allowed.music) || s == Section.ABOUT && Updates.waiting || s == Section.DEVELOPER && CarValues.get(LocalContext.current).recording) Dot()
+                        if (s == Section.SYSTEM && !(allowed.location && allowed.music) || s == Section.ABOUT && Updates.waiting || s == Section.DEVELOPER && (CarValues.get(LocalContext.current).recording || Obd.get(LocalContext.current).kept)) Dot()
                     }
                 }
             }
@@ -156,6 +156,8 @@ private fun Screen(prefs: Prefs, fuelKnown: Boolean, accent: Accent, setLanguage
         line(R.string.set_compass, prefs.compass)
         line(R.string.set_speed, prefs.speed)
         line(R.string.set_fuel, prefs.fuel, fuelKnown)
+        line(R.string.volume, prefs.volume)
+        line(R.string.volume_keys, prefs.volumeKeys)
         line(R.string.set_lines, prefs.lines)
         line(R.string.set_asphalt, prefs.asphalt)
         line(R.string.set_motion, prefs.motion)
@@ -198,9 +200,12 @@ private fun Group(content: @Composable ColumnScope.() -> Unit) = Column(Modifier
 
 /** One line: what it is on the left, its switch or button on the right, where the driver sits. */
 @Composable
-internal fun Item(label: Int, press: Modifier = Modifier, control: @Composable RowScope.() -> Unit) =
+internal fun Item(label: Int, press: Modifier = Modifier, control: @Composable RowScope.() -> Unit) = Item(stringResource(label), press, control)
+
+@Composable
+internal fun Item(label: String, press: Modifier = Modifier, control: @Composable RowScope.() -> Unit) =
     Row(Modifier.fillMaxWidth().height(132.dp).card(32).then(press).padding(horizontal = 36.dp), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) {
-        Txt(stringResource(label), 34, modifier = Modifier.weight(1f))
+        Txt(label, 34, modifier = Modifier.weight(1f))
         control()
     }
 

@@ -1,5 +1,7 @@
 package app.carlauncher
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -12,6 +14,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleStartEffect
 import java.util.Locale
+import kotlinx.coroutines.delay
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -81,6 +84,7 @@ internal fun Developer(accent: Accent, message: (Int, String?) -> Unit) = Column
         var copying by remember { mutableStateOf(false) }
         Pill(stringResource(if (copying) R.string.dev_copying else R.string.dev_copy)) { if (!copying) { copying = true; car.copyApps { copying = false; saved(it) } } }
     }
+    Reader(accent, message)
     Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
         val column = Modifier.weight(1f).card(32).padding(horizontal = 36.dp, vertical = 24.dp)
         Column(column) {
@@ -105,10 +109,51 @@ internal fun Developer(accent: Accent, message: (Int, String?) -> Unit) = Column
     }
 }
 
+/** An OBD-II reader: found, connected, and what the car answers through it. */
+@Composable
+private fun Reader(accent: Accent, message: (Int, String?) -> Unit) {
+    val obd = Obd.get(LocalContext.current)
+    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { obd.search() }
+    val save = { obd.finish { if (it != null) message(R.string.exported, it) else message(R.string.export_failed, null) } }
+    Item(R.string.obd) {
+        (obd.step.text ?: obd.trouble)?.let { Txt(stringResource(it), 30, Dim) }
+        when (obd.step) {
+            Obd.Step.IDLE -> {
+                if (obd.kept) Pill(stringResource(R.string.export), onClick = save)
+                Pill(stringResource(R.string.obd_search)) { obd.missing().let { if (it.isEmpty()) obd.search() else ask.launch(it.toTypedArray()) } }
+            }
+            Obd.Step.SEARCHING -> Pill(stringResource(R.string.obd_stop), onClick = obd::endSearch)
+            Obd.Step.ENDING -> {}
+            else -> {
+                Pill(stringResource(R.string.dev_mark)) { obd.mark().let { if (it != null) message(R.string.dev_marked, "$it") else message(R.string.export_failed, null) } }
+                Pill(stringResource(R.string.dev_stop), accent.color, accent.on, onClick = save)
+            }
+        }
+    }
+    obd.found.sortedByDescending { looksLikeReader(it.name) }.forEach { Item(it.name) { Pill(stringResource(R.string.obd_connect), if (looksLikeReader(it.name)) accent.color else Tile, if (looksLikeReader(it.name)) accent.on else Ink) { obd.connect(it) } } }
+    if (obd.step == Obd.Step.READING) Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        val tick by produceState(0) { while (true) { delay(500); value++ } } // the colour has to fade also when nothing changes any more
+        ASKS.chunked((ASKS.size + 1) / 2).forEach { asks ->
+            Column(Modifier.weight(1f).card(32).padding(horizontal = 36.dp, vertical = 24.dp)) {
+                asks.forEach { ask ->
+                    val value = obd.values[ask]
+                    val text = when {
+                        ask.name == R.string.obd_brake -> value?.text?.let { stringResource(if (it == "1") R.string.dev_on else R.string.dev_off) }
+                        value?.text == "" -> stringResource(R.string.dev_nothing)
+                        else -> value?.text
+                    }
+                    Line(stringResource(ask.name), text, remember(value, tick) { isFresh(value?.changedAt) }, accent)
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun Heading(text: String) = Txt(text, 30, Dim, bold = true)
 
-private val Reading?.isFresh get() = this != null && changedAt != 0L && System.nanoTime() - changedAt < 2_000_000_000
+private val Reading?.isFresh get() = isFresh(this?.changedAt)
+private fun isFresh(changedAt: Long?) = changedAt != null && changedAt != 0L && System.nanoTime() - changedAt < 2_000_000_000
 
 /** [said] is null for what the car, or the unit, does not tell. */
 @Composable

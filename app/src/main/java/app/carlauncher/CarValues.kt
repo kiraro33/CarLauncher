@@ -30,6 +30,9 @@ private val CAR_APPS = listOf("com.spd.setting", "com.spd.spdsettings", "com.spd
 
 private const val LONGEST = 10_000_000L // bytes; a recording that was forgotten ends here
 
+/** For the names of files. */
+internal fun stamp() = SimpleDateFormat("yyyy-MM-dd-HHmmss", Locale.US).format(Date())
+
 internal class Reading(val parts: Parts, val changedAt: Long)
 
 /** The unit keeps here what the CAN box calls itself, as HD-RZ-01-1040-B1, and empties it when another car is chosen. */
@@ -168,8 +171,6 @@ internal class CarValues private constructor(private val context: Context) {
             main.post { done(place) }
         }
     }
-
-    private fun stamp() = SimpleDateFormat("yyyy-MM-dd-HHmmss", Locale.US).format(Date())
 
     companion object {
         private var instance: CarValues? = null

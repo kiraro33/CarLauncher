@@ -61,10 +61,10 @@ class HomeActions(
  * (speed, clock, 360 camera, radio, phone). The car is decoration and takes the middle.
  */
 @Composable
-fun Home(accent: Accent, drive: Drive, media: Media, status: Status, air: Air, trip: Trip?, lamps: Lamps?, doors: Set<Door>, steer: Float, fuel: Fuel?, prefs: Prefs, barShown: Boolean, covered: Boolean, slots: Map<String, Button>, act: HomeActions) {
+fun Home(accent: Accent, drive: Drive, media: Media, status: Status, air: Air, trip: Trip?, lamps: Lamps?, doors: Set<Door>, steer: Float, fuel: Fuel?, volume: Volume, prefs: Prefs, barShown: Boolean, covered: Boolean, slots: Map<String, Button>, act: HomeActions) {
     val top = if (barShown) 8.dp else 44.dp // without the bar the cards need their own margin from the screen edge
     Box(Modifier.fillMaxSize()) {
-        Beside(accent, { kmhNow(drive.location) }, drive.heading, drive.weather, status, air, trip, lamps, doors, steer, fuel, prefs, barShown, top, act) { Speed(drive, prefs.speed.on, act.allowLocation, Modifier) }
+        Beside(accent, { kmhNow(drive.location) }, drive.heading, drive.weather, status, air, trip, lamps, doors, steer, fuel, volume, prefs, barShown, top, act) { Speed(drive, prefs.speed.on, act.allowLocation, Modifier) }
         Column(Modifier.padding(start = 48.dp, top = top, bottom = 260.dp).width(620.dp).fillMaxHeight(), Arrangement.spacedBy(24.dp)) {
             MapPanel(drive, covered, accent, act.openMaps, Modifier.weight(1f))
             Music(media, accent, act)
@@ -77,7 +77,7 @@ fun Home(accent: Accent, drive: Drive, media: Media, status: Status, air: Air, t
 @Composable
 private fun BoxScope.Beside(
     accent: Accent, kmh: () -> Int?, heading: Float?, weather: Weather?, status: Status, air: Air, trip: Trip?, lamps: Lamps?, doors: Set<Door>, steer: Float, fuel: Fuel?,
-    prefs: Prefs, barShown: Boolean, top: Dp, act: HomeActions?, speed: @Composable () -> Unit,
+    volume: Volume, prefs: Prefs, barShown: Boolean, top: Dp, act: HomeActions?, speed: @Composable () -> Unit,
 ) {
     CarScene(accent, lamps, doors, steer, { if (prefs.motion.on) kmh() else 0 }, prefs.model, prefs.paint, prefs.lines.on, prefs.asphalt.on, Modifier.align(Alignment.BottomStart).padding(start = 670.dp, bottom = 300.dp), room = 4..915) // up to a speed of three digits
     Row(Modifier.padding(start = 692.dp, top = top), Arrangement.spacedBy(16.dp)) {
@@ -86,23 +86,25 @@ private fun BoxScope.Beside(
     }
     Clock(weather, status, barShown, Modifier.align(Alignment.TopEnd).padding(top = top, end = 64.dp))
     if (prefs.compass.on && heading != null) Compass(heading, accent, Modifier.align(Alignment.TopEnd).padding(top = top + 236.dp, end = 64.dp))
+    if (prefs.volumeKeys.on) VolumeKeys(volume, Modifier.align(Alignment.TopEnd).padding(top = top + 312.dp, end = 64.dp), press = act != null)
     val shown = fuel.takeIf { prefs.fuel.on }
     Column(Modifier.align(Alignment.BottomEnd).padding(end = 64.dp, bottom = if (shown == null) 292.dp else 284.dp), horizontalAlignment = Alignment.End) {
         speed()
         if (shown != null) FuelUse(shown, accent)
     }
+    if (prefs.volume.on) VolumeBar(volume, accent, Modifier.align(Alignment.BottomStart).padding(start = 692.dp, bottom = 260.dp), always = act == null)
 }
 
 /** This part of the home screen, smaller, for the switches in the settings: always as on the road, so that each of them has something to show. */
 @Composable
-fun HomePreview(accent: Accent, sky: Sky?, drive: Drive, status: Status, air: Air, trip: Trip?, live: CarLive, prefs: Prefs, barShown: Boolean) {
+fun HomePreview(accent: Accent, sky: Sky?, drive: Drive, status: Status, air: Air, trip: Trip?, live: CarLive, volume: Volume, prefs: Prefs, barShown: Boolean) {
     BoxWithConstraints(Modifier.fillMaxSize().clip(RoundedCornerShape(40.dp)).border(2.dp, Color(0x24FFFFFF), RoundedCornerShape(40.dp))) {
         val scale = minOf(constraints.maxWidth / 1352f, constraints.maxHeight / 944f) // on a wide screen the height is what is short
         CompositionLocalProvider(LocalDensity provides Density(scale, 1f)) {
             // the map on the left, 648 wide, and the buttons at the bottom, 236 high, stay outside
             Box(Modifier.wrapContentSize(Alignment.TopEnd, unbounded = true).size((constraints.maxWidth / scale + 648).dp, (constraints.maxHeight / scale + 236).dp)) {
                 Studio(accent.color, sky, glow = prefs.glow)
-                Beside(accent, { 60 }, drive.heading ?: 30f, drive.weather, status, air, trip, live.lamps, live.doors, live.steer, live.fuel, prefs, barShown, 44.dp, null) { SpeedText(60, prefs.speed.on) }
+                Beside(accent, { 60 }, drive.heading ?: 30f, drive.weather, status, air, trip, live.lamps, live.doors, live.steer, live.fuel, volume, prefs, barShown, 44.dp, null) { SpeedText(60, prefs.speed.on) }
             }
         }
     }
@@ -110,7 +112,7 @@ fun HomePreview(accent: Accent, sky: Sky?, drive: Drive, status: Status, air: Ai
 
 /** The left half of the screen, beside the map: only what is needed on the way. The bar of the unit is up then, with its own clock. */
 @Composable
-fun HalfHome(accent: Accent, drive: Drive, media: Media, trip: Trip?, lamps: Lamps?, doors: Set<Door>, steer: Float, prefs: Prefs, slots: Map<String, Button>, act: HomeActions) {
+fun HalfHome(accent: Accent, drive: Drive, media: Media, trip: Trip?, lamps: Lamps?, doors: Set<Door>, steer: Float, volume: Volume, prefs: Prefs, slots: Map<String, Button>, act: HomeActions) {
     Box(Modifier.fillMaxSize()) {
         CarScene(accent, lamps, doors, steer, { if (prefs.motion.on) kmhNow(drive.location) else 0 }, prefs.model, prefs.paint, prefs.lines.on, prefs.asphalt.on, Modifier.align(Alignment.BottomCenter).padding(bottom = 413.dp), room = -40..940)
         if (prefs.trip.on) Box(Modifier.padding(start = 48.dp, top = 8.dp)) { TripCard(trip, null) } // the history would be too small to read here
@@ -124,6 +126,7 @@ fun HalfHome(accent: Accent, drive: Drive, media: Media, trip: Trip?, lamps: Lam
                 SlotTile(camera, slots, Tile, act.changeSlot, act.openSlot)
             }
         }
+        if (prefs.volume.on) VolumeBar(volume, accent, Modifier.align(Alignment.BottomCenter).padding(bottom = 436.dp))
     }
 }
 

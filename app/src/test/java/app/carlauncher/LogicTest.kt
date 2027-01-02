@@ -52,6 +52,13 @@ class LogicTest {
         assertNull(firstTitle("", null))
     }
 
+    @Test fun volumeFollowsTheFingerAndStaysInRange() {
+        assertEquals(7.5f, dragged(6f, .1f, 15), .001f)
+        assertEquals(6f, dragged(6f, 0f, 15), 0f) // touching alone changes nothing
+        assertEquals(15f, dragged(14f, .5f, 15), 0f)
+        assertEquals(0f, dragged(2f, -1f, 15), 0f)
+    }
+
     @Test fun weatherCodes() {
         assertEquals(R.string.wx_clear, weatherText(0, true))
         assertEquals(R.string.wx_clear_night, weatherText(1, false))
@@ -246,6 +253,79 @@ class LogicTest {
         assertEquals("681.2 508.3", plain(mapOf("record" to listOf(681.2f, 508.30002f))))
         assertEquals("enable 1", plain(mapOf("enable" to 1, "value" to listOf(0, 0))))
         assertEquals("a 1 · b 2", plain(linkedMapOf("a" to 1, "b" to 2)))
+    }
+
+    /** A reader in a car that gives [told], with the headers of whoever answers. Anything else gets NO DATA. */
+    private class FakeReader(val protocol: String, val told: Map<String, String>) : Wire {
+        val lines = ArrayList<String>()
+        private var to = EVERYONE
+        override fun ask(line: String, millis: Long): String {
+            lines += line
+            if (line.startsWith("ATSH")) to = line.drop(4)
+            return when {
+                line == "ATDPN" -> protocol
+                line.startsWith("AT") -> "OK\r\r"
+                else -> told[if (to == EVERYONE) line else "$to $line"] ?: "NO DATA\r\r"
+            }
+        }
+    }
+
+    private fun told(elm: Elm, name: Int) = ASKS.first { it.name == name }.let { ask -> elm.ask(ask.command, ask.ecu).firstNotNullOfOrNull(ask::says) }
+
+    // answers as real HR-Vs gave them, collected by OBDb
+    private val brake = listOf("18DAF128103B6240040000FF", "18DAF12821FFFFFF7E720000", "18DAF1282200000F00FF01FF", "18DAF1282300FF008F8F0090", "18DAF12824000000000F0030",
+        "18DAF12825290F000F007F00", "18DAF12826005E0007000002", "18DAF12827FF010000008000", "18DAF128280000FF00000000")
+
+    @Test fun readerTellsWhatAHybridHondaAnswers() {
+        val car = FakeReader("A7\r\r", mapOf(
+            "0100" to "SEARCHING...\r18DAF110064100BE3FA813\r\r",
+            "0105" to "18DAF1010341056E\r18DAF1060341056E\r\r",
+            "015B" to "18DAF10E03410D00\r18DAF10103415B80\r\r", // a late answer to another question comes first
+            "019A" to "18DAF1011008419A07003410\r18DAF10121003D5555555555\r\r",
+            "010C" to "18DAF1EF04410C0B18\r18DAF11E04410C0B38\r\r",
+            "015E" to "18DAF10E04415E00B2\r\r",
+            "DA28F1 224004" to brake.joinToString("\r"),
+        ))
+        val elm = Elm(car) {}
+        assertTrue(elm.reset() && elm.wake() && elm.honda)
+        assertEquals("70 °C", told(elm, R.string.obd_coolant))
+        assertEquals("50%", told(elm, R.string.car_battery))
+        assertEquals("208 V · 6.1 A · 1.3 kW", told(elm, R.string.obd_hybrid))
+        assertEquals("1", told(elm, R.string.obd_brake))
+        assertEquals("710", told(elm, R.string.car_rpm)) // everyone is asked again after the brake
+        assertEquals("8.90 l/h", told(elm, R.string.obd_fuel_rate))
+        assertNull(told(elm, R.string.obd_12v)) // no answer is no value, not zero
+        assertTrue(car.lines.all(::mayAsk))
+    }
+
+    @Test fun readerAsksOtherCarsOnlyStandardQuestions() {
+        val car = FakeReader("A6\r\r", mapOf("0100" to "7E8 06 41 00 BE 3F A8 13\r", "0105" to "7E803410582\r"))
+        val elm = Elm(car) {}
+        assertTrue(elm.wake() && !elm.honda)
+        assertEquals("90 °C", told(elm, R.string.obd_coolant))
+        assertNull(told(elm, R.string.obd_brake))
+        assertTrue(car.lines.none { it.startsWith("22") || it.startsWith("ATSH") })
+        assertFalse(Elm(FakeReader("", mapOf("0100" to "SEARCHING...\rUNABLE TO CONNECT\r"))) {}.wake())
+    }
+
+    @Test fun longAnswerWithAMissingPartIsDropped() {
+        assertEquals(1, answers(brake.joinToString("\r"), "224004").size)
+        assertEquals(0, answers((brake - brake[3]).joinToString("\r"), "224004").size)
+        assertEquals(0, answers(brake.dropLast(1).joinToString("\r"), "224004").size)
+        assertEquals(0, answers("18DAF128037F2231\rBUFFER FULL\r?\r18DAF1", "224004").size)
+    }
+
+    @Test fun readerIsNeverToldToChangeAnything() {
+        for (line in listOf("04", "0404", "2E4004FF", "2F4004", "3101FF00", "1003", "1101", "14FFFFFF", "2701", "0902", "ATMA", "ATSHDA28F1\r04", "", "22", "01")) assertFalse(line, mayAsk(line))
+        for (ask in ASKS) assertTrue(mayAsk(ask.command) && mayAsk("ATSH${ask.ecu}"))
+        for ((command, ecu) in ONCE) assertTrue(mayAsk(command) && mayAsk("ATSH$ecu"))
+    }
+
+    @Test fun faultCodesAreSpelledAsInTheBook() {
+        val codes = { reply: String -> answers(reply, "03").map(::faults) }
+        assertEquals(listOf("P0118 U0235"), codes("18DAF1100643020118C235\r"))
+        assertEquals(listOf(""), codes("18DAF110024300\r"))
+        assertEquals(listOf("P0A80"), codes("7E80443010A80\r"))
     }
 
     @Test fun newerVersionIsFoundNumberByNumber() {

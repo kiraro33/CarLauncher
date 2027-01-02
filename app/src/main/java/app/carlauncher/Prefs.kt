@@ -78,6 +78,9 @@ class Prefs(context: Context) {
     val fuel = Flag(sp, "show_fuel")
     val compass = Flag(sp, "show_compass")
     val speed = Flag(sp, "show_speed")
+    /** Off at first: on a unit that shows the volume itself there would be two. */
+    val volume = Flag(sp, "show_volume", default = false)
+    val volumeKeys = Flag(sp, "show_volume_keys", default = false)
     val lines = Flag(sp, "road_lines")
     val asphalt = Flag(sp, "road_asphalt")
     val motion = Flag(sp, "motion")
