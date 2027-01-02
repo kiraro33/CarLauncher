@@ -96,3 +96,5 @@ powershell -ExecutionPolicy Bypass -File simulate.ps1
 แผนที่ © OpenStreetMap contributors, OpenMapTiles, OpenFreeMap · อากาศ Open-Meteo.com · ฝุ่น Air4Thai กรมควบคุมมลพิษ
 
 ภาพรถเรนเดอร์จากโมเดล 3D ["Honda Vezel e:HEV RS (HR-V)"](https://sketchfab.com/3d-models/honda-vezel-ehev-rs-hr-v-bf835b5a5e6f4b79a134db5156992cf0) โดย [Asadawut.Kaewma](https://sketchfab.com/Asadawut.Kaewma) และกระจังหน้า กันชนหน้า ไฟท้ายของรุ่นปี 2022 จาก ["2022 Honda HR-V e:Hev"](https://sketchfab.com/3d-models/2022-honda-hr-v-ehev-e9128a46adc34e5e995ab7e8ad36339c) โดย [tonielpro520](https://sketchfab.com/tonielpro520) และ ["2014 Toyota Corolla E180 EU (with interior)"](https://sketchfab.com/3d-models/2014-toyota-corolla-e180-eu-with-interior-36f95efb0585464cae43a25a3b3392e8) โดย [Armored Wave](https://sketchfab.com/armoredwave) บน Sketchfab ใช้ตามสัญญาอนุญาต [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) มีการดัดแปลง: สี ป้ายทะเบียน ห้องเครื่อง และประตูที่เปิดได้
+
+รหัสอ่านสวิตช์เบรกผ่าน OBD2 และคำตอบตัวอย่างในเทสต์มาจาก [OBDb: Honda HR-V](https://github.com/OBDb/Honda-HR-V) ใช้ตามสัญญาอนุญาต [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)
